@@ -64,6 +64,7 @@ namespace ArenaCardDiy.Game
         readonly CardDiyBridge _cardDiy;
         readonly CustomCardRegistry _registry;
         readonly ArenaDealBridge _dealBridge;
+        readonly CustomCardBattleEngine _battleEngine;
         readonly List<ClientConn> _conns = new List<ClientConn>();
         readonly byte[] _ioScratch = new byte[65536];
 
@@ -76,13 +77,15 @@ namespace ArenaCardDiy.Game
             ArenaCardDiyMod mod,
             CardDiyBridge cardDiy,
             CustomCardRegistry registry,
-            ArenaDealBridge dealBridge)
+            ArenaDealBridge dealBridge,
+            CustomCardBattleEngine battleEngine)
         {
             _ctx = ctx;
             _mod = mod;
             _cardDiy = cardDiy;
             _registry = registry;
             _dealBridge = dealBridge;
+            _battleEngine = battleEngine;
         }
 
         public int Port { get { return _port; } }
@@ -325,6 +328,18 @@ namespace ArenaCardDiy.Game
                 {
                     int refreshed = _dealBridge.HotRefreshLiveCards();
                     QueueSimpleResult(c, true, "已重新注入并热刷新 " + refreshed.ToString(CultureInfo.InvariantCulture) + " 张在场自定义卡牌");
+                    return;
+                }
+                if (isPost && path == "/api/arena/clear-refined")
+                {
+                    string uid = ArenaDetector.GetEditingSideUid();
+                    int cleared = 0;
+                    if (_battleEngine != null)
+                    {
+                        if (!string.IsNullOrEmpty(uid)) cleared = _battleEngine.ClearRefinedForUid(uid);
+                        else _battleEngine.ClearAllRefined();
+                    }
+                    QueueStateWithMessage(c, true, "已清空当前方已炼化自制牌效果（共 " + cleared.ToString(CultureInfo.InvariantCulture) + " 条）");
                     return;
                 }
                 if (isPost && path == "/api/carddiy/sync-live")
@@ -702,7 +717,18 @@ namespace ArenaCardDiy.Game
             sb.Append(DiyCardJson.EscapeString(ArenaDetector.GetEditingSideDisplay()));
             sb.Append(",\"injectedCount\":");
             sb.Append(_registry.InjectedCardCount.ToString(CultureInfo.InvariantCulture));
-            sb.Append("}");
+            sb.Append(",\"refinedCards\":[");
+            if (_battleEngine != null)
+            {
+                string uid = ArenaDetector.GetEditingSideUid();
+                List<string> rNames = _battleEngine.GetRefinedNamesForUid(uid);
+                for (int i = 0; i < rNames.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    sb.Append(DiyCardJson.EscapeString(rNames[i]));
+                }
+            }
+            sb.Append("]}");
 
             // 前置 CardDiy 状态
             sb.Append(",\"cardDiy\":{");

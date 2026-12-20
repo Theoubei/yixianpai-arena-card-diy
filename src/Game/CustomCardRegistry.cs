@@ -14,6 +14,8 @@ namespace ArenaCardDiy.Game
     /// <summary>
     /// 练习场自定义卡牌运行时注册表：
     ///   - 仅在练习场激活期间将启用的 PlayableCard（1/2/3 星三档）注入 ConfigManager.cardConfigDict 与 s_CardConfigs；
+    ///   - 原地覆写已存在星级键（不先 Remove 再插），避免 .NET Dictionary 空槽 LIFO 导致 GetCardConfigsAllRarity 顺序颠倒；
+    ///   - 同步写入原生 chargeQi（蓄灵）与 NativeSubcategoryOverride（甜粽/咸粽/马牌等）；
     ///   - 退出练习场回大厅或 Mod 停用时完整卸载全部注入项并清理缓存，确保正常对局零残留。
     /// </summary>
     public sealed class CustomCardRegistry
@@ -89,10 +91,25 @@ namespace ArenaCardDiy.Game
             Dictionary<int, CardConfig> dict = ConfigManager.cardConfigDict;
             if (dict == null) return;
 
-            // 先清理旧注入项，避免删除/禁用后残留
-            RemoveInjectedFromConfig(dict);
-
             List<CardConfig> listField = GetCardConfigListField();
+            if (listField != null)
+            {
+                for (int i = listField.Count - 1; i >= 0; i--)
+                {
+                    CardConfig c = listField[i];
+                    if (c != null && PlayableCard.IsCustomCardId(c.id))
+                    {
+                        listField.RemoveAt(i);
+                    }
+                }
+            }
+
+            // 收集本次仍启用的全部自定义星级 ID，按 1→2→3 顺序原地更新字典（不先 Remove 再插，保持 1/2/3 顺序稳定）
+            var prevIds = new List<int>(_injectedIds.Count);
+            for (int i = 0; i < _injectedIds.Count; i++) prevIds.Add(_injectedIds[i]);
+            _injectedIds.Clear();
+            _injectedCards.Clear();
+
             List<PlayableCard> all = _library.GetAllSnapshot();
             int cardCount = 0;
 
@@ -108,7 +125,6 @@ namespace ArenaCardDiy.Game
                     int runtimeId = card.GetRuntimeCardId(star);
                     if (runtimeId <= 0) continue;
 
-                    // 防冲突保护：如果原版字典中已有非我们分段的数据，跳过不覆盖
                     if (dict.ContainsKey(runtimeId) && !PlayableCard.IsCustomCardId(runtimeId))
                         continue;
 
@@ -119,6 +135,16 @@ namespace ArenaCardDiy.Game
                 }
                 _injectedCards.Add(card);
                 cardCount++;
+            }
+
+            // 仅移除已经删除或停用的旧自定义 ID
+            for (int i = 0; i < prevIds.Count; i++)
+            {
+                int oldId = prevIds[i];
+                if (!ContainsInt(_injectedIds, oldId))
+                {
+                    dict.Remove(oldId);
+                }
             }
 
             ClearCardConfigsCache();
@@ -173,12 +199,25 @@ namespace ArenaCardDiy.Game
             _injectedCards.Clear();
         }
 
+        static bool ContainsInt(List<int> list, int target)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] == target) return true;
+            }
+            return false;
+        }
+
         static CardConfig BuildNativeCardConfig(PlayableCard card, int star, int runtimeId)
         {
             DiyCard v = card.Visual;
+            int resolvedStar;
+            StarEffectPlan plan = card.Effects != null
+                ? card.Effects.ResolvePlanForStar(star, out resolvedStar)
+                : null;
+
             var cfg = new CardConfig();
             cfg.id = runtimeId;
-            // 保留完整名称供游戏原生关键词检查（如云剑/狂剑/五行灵名），卡面渲染钩子再截 6 字显示
             cfg.name = string.IsNullOrEmpty(v.Name) ? "未命名" : v.Name;
             cfg.desc = DiyRichText.FormatPreviewForStar(v, star);
             cfg.sect = (Sect)(int)v.Sect;
@@ -186,10 +225,13 @@ namespace ArenaCardDiy.Game
             cfg.level = (Level)(int)v.Realm;
             cfg.rarity = star - 1;
             cfg.cardType = (CardType)(int)v.CardType;
-            cfg.subcategory = (Subcategory)(int)v.Subcategory;
-            // 游戏约定：CardConfig.anima < 0 表示灵气消耗；攻击/防御等初始归零，战斗期由自定义引擎按星级动态驱动
+            int subcatOverride = card.Effects != null ? card.Effects.NativeSubcategoryOverride : 0;
+            cfg.subcategory = subcatOverride > 0
+                ? (Subcategory)subcatOverride
+                : (Subcategory)(int)v.Subcategory;
             cfg.anima = -v.GetAnimaCostForStar(star);
             cfg.hpCost = v.GetHpCostForStar(star);
+            cfg.chargeQi = plan != null ? plan.ChargeQi : 0;
             cfg.attack = 0;
             cfg.attackCount = 0;
             cfg.randomAttack = 0;
@@ -197,14 +239,11 @@ namespace ArenaCardDiy.Game
             cfg.jianYi = 0;
             cfg.guaXiang = 0;
             cfg.actionAgain = v.ActionAgain;
-            // 原版合牌判定（CardItem.TryDropOnHandCard / ConfigExtension.CanUpgrade）仅检查 noUpgrade；
-            // 3 级卡牌必须置 true，避免两张 3 级牌误合成不存在的 4 级 ID 而回退为普通攻击。
             cfg.noUpgrade = star >= 3;
             cfg.hidden = false;
             cfg.obsolete = false;
             cfg.estimateTime = 0.6f;
 
-            // 若配置了原版立绘 ID，通过 overrideSpriteIds 让游戏原生加载器自动回退加载
             if (v.ArtCardId > 0)
             {
                 int artBase = CardFactory.GetBaseCardId(v.ArtCardId);

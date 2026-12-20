@@ -91,7 +91,11 @@ namespace ArenaCardDiy
             if (scene == GameScene.Lobby || scene == GameScene.Home)
             {
                 if (_registry != null) _registry.SyncInjectionState(false);
-                if (_battleEngine != null) _battleEngine.ResetBattleState();
+                if (_battleEngine != null)
+                {
+                    _battleEngine.ResetBattleState();
+                    _battleEngine.ClearAllRefined();
+                }
                 if (_overlayBar != null) _overlayBar.Destroy();
             }
 #endif
@@ -105,7 +109,12 @@ namespace ArenaCardDiy
             if (_httpBridge != null) { _httpBridge.Stop(); _httpBridge = null; }
             if (_overlayBar != null) { _overlayBar.Destroy(); _overlayBar = null; }
             if (_registry != null) { _registry.UnloadAll(); _registry = null; }
-            if (_battleEngine != null) { _battleEngine.ResetBattleState(); _battleEngine = null; }
+            if (_battleEngine != null)
+            {
+                _battleEngine.ResetBattleState();
+                _battleEngine.ClearAllRefined();
+                _battleEngine = null;
+            }
             if (_cardDiy != null) { _cardDiy.Dispose(); _cardDiy = null; }
 #endif
         }
@@ -229,7 +238,7 @@ namespace ArenaCardDiy
         {
             if (_httpBridge == null)
             {
-                _httpBridge = new Game.WorkbenchHttpBridge(ctx, this, _cardDiy, _registry, _dealBridge);
+                _httpBridge = new Game.WorkbenchHttpBridge(ctx, this, _cardDiy, _registry, _dealBridge, _battleEngine);
             }
             if (!_httpBridge.IsRunning)
             {

@@ -93,6 +93,30 @@ namespace ArenaCardDiy.Game
             }
         }
 
+        public static string GetEditingSideUid()
+        {
+            if (!IsInArena()) return "";
+            try
+            {
+                BattlePanel bp = ILRPanelBase.FindILRPanel<BattlePanel>();
+                if (bp != null && bp.readyLayer != null
+                    && bp.readyLayer.playerSelfInfoItem != null
+                    && bp.readyLayer.playerSelfInfoItem.battlePlayerData != null)
+                {
+                    string uid = bp.readyLayer.playerSelfInfoItem.battlePlayerData.uid;
+                    if (!string.IsNullOrEmpty(uid)) return uid;
+                }
+                GameStatus gs = BattleManager.Instance != null ? BattleManager.Instance.currentGameStatus : null;
+                if (gs != null)
+                {
+                    BattlePlayerData self = gs.GetSelfBattlePlayerData() ?? gs.GetMainPlayerData();
+                    if (self != null && !string.IsNullOrEmpty(self.uid)) return self.uid;
+                }
+            }
+            catch (Exception) { }
+            return "";
+        }
+
         public static string GetEditingSideDisplay()
         {
             if (!IsInArenaPlacement()) return "未在练习场备战";

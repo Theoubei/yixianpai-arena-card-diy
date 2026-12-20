@@ -22,8 +22,14 @@ namespace ArenaCardDiy.Tests
         public int EnemyTiPoMax = 100;
 
         public bool LianYun;
+        public bool XianJi = true;
+        public bool XianShou = true;
         public bool HouZhao;
         public bool XingWei;
+        public int SlotIndex = 1;
+        public int TurnNumber = 1;
+        public string PrevCardName = "";
+        public string NextCardName = "";
         public bool WoundedThisCard;
         public int LastDelta;
         public int GrowthValue;
@@ -34,11 +40,23 @@ namespace ArenaCardDiy.Tests
         public readonly Dictionary<int, int> SelfBuffs = new Dictionary<int, int>();
         public readonly Dictionary<int, int> EnemyBuffs = new Dictionary<int, int>();
         public bool GrantedActionAgain;
+        public int SelfActionAgainCapDelta;
+        public int EnemyActionAgainCapDelta;
+        public bool LastActionAgainCapTurnOnly;
+        public int SkippedTurnsSelf;
+        public int SkippedTurnsEnemy;
+        public int SkippedCardsSelf;
+        public int SkippedCardsEnemy;
+        public bool ReversedSelf;
+        public bool ReversedEnemy;
+        public string LastSwapLog = "";
+        public readonly List<string> PotencyLogs = new List<string>();
         public bool AddedXingWei;
         public int UpgradedDeckCards;
         public int CleansedSelf;
         public int CleansedEnemy;
         public readonly List<string> RegisteredEnchants = new List<string>();
+        public readonly List<string> RegisteredAttackEnchants = new List<string>();
 
         public int GetHp(bool enemy) { return enemy ? EnemyHp : SelfHp; }
         public int GetMaxHp(bool enemy) { return enemy ? EnemyMaxHp : SelfMaxHp; }
@@ -65,6 +83,17 @@ namespace ArenaCardDiy.Tests
             return total;
         }
 
+        public int GetDebuffTypeCount(bool enemy)
+        {
+            Dictionary<int, int> dict = enemy ? EnemyBuffs : SelfBuffs;
+            int types = 0;
+            foreach (KeyValuePair<int, int> kv in dict)
+            {
+                if (EffectCatalog.IsDebuff(kv.Key) && kv.Value > 0) types++;
+            }
+            return types;
+        }
+
         public int GetWuXingActiveCount()
         {
             int count = 0;
@@ -76,9 +105,24 @@ namespace ArenaCardDiy.Tests
             return count;
         }
 
+        public int GetZongZiCount(bool enemy)
+        {
+            int count = 0;
+            for (int i = 0; i < EffectCatalog.ZongZiBuffIds.Length; i++)
+            {
+                if (GetBuff(enemy, EffectCatalog.ZongZiBuffIds[i]) > 0) count++;
+            }
+            return count;
+        }
+
         public bool IsLianYun() { return LianYun; }
+        public bool IsXianJi() { return XianJi; }
+        public bool IsXianShou() { return XianShou; }
         public bool IsHouZhao() { return HouZhao; }
         public bool IsXingWei() { return XingWei; }
+        public int GetSlotIndex() { return SlotIndex; }
+        public int GetTurnNumber() { return TurnNumber; }
+        public string GetNeighborCardName(bool next) { return next ? NextCardName : PrevCardName; }
         public bool IsWuXingActive(int buffId) { return GetBuff(false, buffId) > 0; }
         public bool HasWoundedThisCard() { return WoundedThisCard; }
         public int GetLastDelta() { return LastDelta; }
@@ -152,6 +196,47 @@ namespace ArenaCardDiy.Tests
             dict.Remove(buffId);
         }
 
+        public int TransferBuff(bool toEnemy, string mode, int buffId, int amount)
+        {
+            bool fromEnemy = !toEnemy;
+            int moved = 0;
+            if (mode == EffectCatalog.TransferAllDebuffs)
+            {
+                for (int i = 0; i < EffectCatalog.DebuffIds.Length; i++)
+                {
+                    int id = EffectCatalog.DebuffIds[i];
+                    int cur = GetBuff(fromEnemy, id);
+                    if (cur <= 0) continue;
+                    RemoveBuff(fromEnemy, id);
+                    ModifyBuff(toEnemy, id, cur);
+                    moved += cur;
+                }
+                return moved;
+            }
+            if (mode == EffectCatalog.TransferOneDebuff)
+            {
+                int rem = amount <= 0 ? 1 : amount;
+                for (int i = 0; i < EffectCatalog.DebuffIds.Length && rem > 0; i++)
+                {
+                    int id = EffectCatalog.DebuffIds[i];
+                    int cur = GetBuff(fromEnemy, id);
+                    if (cur <= 0) continue;
+                    int take = cur < rem ? cur : rem;
+                    ModifyBuff(fromEnemy, id, -take);
+                    ModifyBuff(toEnemy, id, take);
+                    moved += take;
+                    rem -= take;
+                }
+                return moved;
+            }
+            int have = GetBuff(fromEnemy, buffId);
+            if (have <= 0) return 0;
+            int mv = (amount <= 0 || amount >= have) ? have : amount;
+            ModifyBuff(fromEnemy, buffId, -mv);
+            ModifyBuff(toEnemy, buffId, mv);
+            return mv;
+        }
+
         public int CleanseDebuff(bool enemy, int count)
         {
             int before = GetDebuffCount(enemy);
@@ -217,12 +302,37 @@ namespace ArenaCardDiy.Tests
 
         public void SetLastDelta(int delta) { LastDelta = delta; }
         public void AddGrowth(int delta) { GrowthValue += delta; }
-        public void RegisterEnchantNext(string filterName, int count, List<EffectStep> steps)
+        public void RegisterEnchantNext(string filterName, int count, bool passThroughLianBeng, List<EffectStep> steps)
         {
-            RegisteredEnchants.Add((filterName ?? "") + ":" + count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            RegisteredEnchants.Add((filterName ?? "") + ":" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + (passThroughLianBeng ? "pt" : "no"));
+        }
+
+        public void RegisterEnchantNextAttack(int count, int bonusDamage, bool ignoreDef, int qiShiMult, int jianYiMult, List<EffectStep> onHitSteps)
+        {
+            RegisteredAttackEnchants.Add(
+                count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":"
+                + bonusDamage.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":"
+                + (ignoreDef ? "ign" : "def") + ":"
+                + (onHitSteps != null ? onHitSteps.Count : 0).ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         public void GrantActionAgain() { GrantedActionAgain = true; }
+        public void ModifyActionAgainCap(bool enemy, int delta, bool turnOnly)
+        {
+            if (enemy) EnemyActionAgainCapDelta += delta; else SelfActionAgainCapDelta += delta;
+            LastActionAgainCapTurnOnly = turnOnly;
+        }
+        public void SkipTurn(bool enemy, int turns) { if (enemy) SkippedTurnsEnemy += turns; else SkippedTurnsSelf += turns; }
+        public void SkipNextCard(bool enemy, int count) { if (enemy) SkippedCardsEnemy += count; else SkippedCardsSelf += count; }
+        public void ReversePlayOrder(bool enemy) { if (enemy) ReversedEnemy = true; else ReversedSelf = true; }
+        public void SwapCards(bool enemy, string mode, int gridA, int gridB)
+        {
+            LastSwapLog = (enemy ? "enemy" : "self") + ":" + mode + ":" + gridA + ":" + gridB;
+        }
+        public void AddDebuffPotency(bool enemy, string debuffKind, int deltaPct)
+        {
+            PotencyLogs.Add((enemy ? "enemy" : "self") + ":" + debuffKind + ":" + deltaPct.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
         public void AddXingWei() { AddedXingWei = true; }
         public void UpgradeDeckCard(int count) { UpgradedDeckCards += count; }
     }
@@ -461,7 +571,7 @@ namespace ArenaCardDiy.Tests
             Assert.Equal(5, state.SelfDef);
             Assert.Equal(3, state.GrowthValue);
             Assert.Single(state.RegisteredEnchants);
-            Assert.Equal("崩拳:1", state.RegisteredEnchants[0]);
+            Assert.Equal("崩拳:1:pt", state.RegisteredEnchants[0]);
         }
 
         [Fact]
@@ -637,6 +747,228 @@ namespace ArenaCardDiy.Tests
                 Assert.NotNull(found);
                 Assert.Equal("太虚剑意", found.Visual.Name);
             }
+        }
+
+        [Fact]
+        public void FormulaEvaluator_And_DualTermArithmetic_SupportsDebuffCountingAndFourOps()
+        {
+            var state = new FakeBattleState();
+            state.EnemyBuffs[EffectCatalog.BuffNeiShang] = 4;
+            state.EnemyBuffs[EffectCatalog.BuffXuRuo] = 2;
+            state.EnemyBuffs[EffectCatalog.BuffPoZhan] = 3; // 敌负面总层数 = 9，种类数 = 3
+            state.SelfBuffs[EffectCatalog.BuffMuCi] = 5;
+            state.SelfBuffs[EffectCatalog.BuffWaiShang] = 2; // 己负面总层数 = 2 -> 双方总计 = 11
+            state.SlotIndex = 3;
+            state.TurnNumber = 4;
+
+            // 1. 高级四则公式：支持 + - * / % () min/max 与单一/全部负面计数及自定义 Buff ID
+            int r1;
+            Assert.True(FormulaEvaluator.TryEvaluate("(enemy_debuff * 2 + enemy_neishang) / 2 - enemy_debuff_types + self_buff(645)", state, out r1));
+            // (9*2 + 4)/2 - 3 + 5 = 11 - 3 + 5 = 13
+            Assert.Equal(13, r1);
+
+            int r2;
+            Assert.True(FormulaEvaluator.TryEvaluate("min(both_debuff * 3, 25) + max(slot, turn)", state, out r2));
+            // min(33, 25) + max(3, 4) = 25 + 4 = 29
+            Assert.Equal(29, r2);
+
+            // 除 0 安全不崩
+            int r3;
+            Assert.True(FormulaEvaluator.TryEvaluate("10 / (enemy_xuruo - 2) + 7", state, out r3));
+            Assert.Equal(7, r3);
+
+            // 2. 可视化 ValueExpr 双源四则运算（* 与 - 与 /）
+            var mulExpr = new ValueExpr
+            {
+                Base = 3,
+                ScaleOp = EffectCatalog.ArithMul,
+                ScaleSource = EffectCatalog.ScaleEnemyDebuffTypes, // 3 * 3 = 9
+                ScaleOp2 = EffectCatalog.ArithSub,
+                ScaleSource2 = EffectCatalog.ScaleSelfDebuffCount  // 9 - 2 = 7
+            };
+            Assert.Equal(7, EffectEvaluator.EvaluateValue(mulExpr, state, state));
+
+            var divExpr = new ValueExpr
+            {
+                Base = 18,
+                ScaleOp = EffectCatalog.ArithDiv,
+                ScaleSource = EffectCatalog.ScaleEnemyDebuffTypes // 18 / 3 = 6
+            };
+            Assert.Equal(6, EffectEvaluator.EvaluateValue(divExpr, state, state));
+        }
+
+        [Fact]
+        public void V3Mechanics_Transfer_Skip_DragonCap_Potency_NextAttack_SpendWaive_And_Swap()
+        {
+            var state = new FakeBattleState();
+            state.SelfBuffs[EffectCatalog.BuffNeiShang] = 3;
+            state.SelfBuffs[EffectCatalog.BuffXuRuo] = 2;
+            state.SelfBuffs[EffectCatalog.BuffGuaXiang] = 2;
+            state.XingWei = true;
+
+            // 1. 转移自身全部负面给敌方，每转移 1 层获得 2 防（共转移 5 层 -> +10 防）
+            var transfer = new EffectStep
+            {
+                Kind = EffectCatalog.ActTransferBuff,
+                Target = EffectCatalog.TargetEnemy,
+                TransferMode = EffectCatalog.TransferAllDebuffs
+            };
+            var defScaled = EffectStep.Def(0);
+            defScaled.Amount = new ValueExpr { Base = 0, ScaleSource = EffectCatalog.ScaleLastDelta, ScaleNumerator = 2 };
+
+            // 2. 七星定魂停止回合 + 跳过敌方下 2 张牌 + 返虚龙再动上限 +1 + 虚弱增强 20% + 反转出牌 + 换位
+            var skipTurn = new EffectStep { Kind = EffectCatalog.ActSkipTurn, Target = EffectCatalog.TargetEnemy, Amount = ValueExpr.Fixed(1) };
+            var skipCard = new EffectStep { Kind = EffectCatalog.ActSkipNextCard, Target = EffectCatalog.TargetEnemy, Amount = ValueExpr.Fixed(2) };
+            var dragonCap = new EffectStep { Kind = EffectCatalog.ActActionAgainCap, Target = EffectCatalog.TargetSelf, Scope = EffectCatalog.ScopeBattle, Amount = ValueExpr.Fixed(1) };
+            var potency = new EffectStep { Kind = EffectCatalog.ActDebuffPotency, Target = EffectCatalog.TargetEnemy, PotencyTarget = EffectCatalog.PotencyXuRuo, Amount = ValueExpr.Fixed(20) };
+            var reverse = new EffectStep { Kind = EffectCatalog.ActReverseOrder, Target = EffectCatalog.TargetEnemy };
+            var swap = new EffectStep { Kind = EffectCatalog.ActSwapCards, Target = EffectCatalog.TargetEnemy, SwapMode = EffectCatalog.SwapCustom, GridA = 1, GridB = 8 };
+
+            // 3. 消耗 2 层卦象但满足「星位」条件免耗 → 卦象仍为 2，且成功分支执行
+            var waiveSpend = new EffectStep
+            {
+                Kind = EffectCatalog.ActSpend,
+                SpendResource = EffectCatalog.ResBuff,
+                BuffId = EffectCatalog.BuffGuaXiang,
+                SpendMode = EffectCatalog.SpendExact,
+                Amount = ValueExpr.Fixed(2),
+                UseWaiveCondition = true,
+                Condition = new ConditionSpec { Kind = EffectCatalog.CondXingWei }
+            };
+            waiveSpend.ThenSteps.Add(EffectStep.Anima(3));
+
+            // 4. 下一次攻击附带：+6 攻、无视防御、附带内伤
+            var nextAtk = new EffectStep
+            {
+                Kind = EffectCatalog.ActEnchantNextAttack,
+                Count = 1,
+                Amount = ValueExpr.Fixed(6),
+                IgnoreDef = true
+            };
+            nextAtk.ThenSteps.Add(EffectStep.Buff(EffectCatalog.TargetEnemy, EffectCatalog.BuffNeiShang, 2));
+
+            EffectEvaluator.ExecuteAllSync(
+                new List<EffectStep> { transfer, defScaled, skipTurn, skipCard, dragonCap, potency, reverse, swap, waiveSpend, nextAtk },
+                state,
+                state,
+                null);
+
+            Assert.Equal(0, state.GetDebuffCount(false));
+            Assert.Equal(5, state.GetDebuffCount(true));
+            Assert.Equal(10, state.SelfDef);
+            Assert.Equal(1, state.SkippedTurnsEnemy);
+            Assert.Equal(2, state.SkippedCardsEnemy);
+            Assert.Equal(1, state.SelfActionAgainCapDelta);
+            Assert.False(state.LastActionAgainCapTurnOnly);
+            Assert.Single(state.PotencyLogs);
+            Assert.Equal("enemy:xuruo:20", state.PotencyLogs[0]);
+            Assert.True(state.ReversedEnemy);
+            Assert.Equal("enemy:custom:1:8", state.LastSwapLog);
+            Assert.Equal(2, state.GetBuff(false, EffectCatalog.BuffGuaXiang)); // 免耗保留
+            Assert.Equal(5, state.SelfAnima); // 2 + 3
+            Assert.Single(state.RegisteredAttackEnchants);
+            Assert.Equal("1:6:ign:1", state.RegisteredAttackEnchants[0]);
+        }
+
+        [Fact]
+        public void V3Conditions_XianJi_XianShou_OddEvenSlot_Turn_And_NeighborName()
+        {
+            var state = new FakeBattleState();
+            state.XianJi = true;
+            state.XianShou = false;
+            state.SlotIndex = 3; // 奇数格
+            state.TurnNumber = 2;
+            state.PrevCardName = "崩拳·连";
+            state.NextCardName = "云剑·凌波";
+            state.SelfBuffs[EffectCatalog.BuffHongZaoZong] = 1;
+            state.SelfBuffs[EffectCatalog.BuffShiYu] = 2;
+
+            Assert.True(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondXianJi }, state));
+            Assert.False(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondXianShou }, state));
+            Assert.True(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondSlotOdd }, state));
+            Assert.False(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondSlotEven }, state));
+            Assert.True(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondSlotIndexCmp, Op = EffectCatalog.OpEq, Threshold = 3 }, state));
+            Assert.True(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondTurnCmp, Op = EffectCatalog.OpGe, Threshold = 2 }, state));
+            Assert.True(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondNeighborName, Stat = "prev", TextArg = "崩拳" }, state));
+            Assert.True(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondNeighborName, Stat = "next", TextArg = "云剑" }, state));
+            Assert.True(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondSelfStatCmp, Stat = EffectCatalog.StatZongZiCount, Op = EffectCatalog.OpGe, Threshold = 2 }, state));
+        }
+
+        [Fact]
+        public void V3JsonRoundTrip_And_DescGenerator_CoversOpeningRefineWaiveReplacePotencyExhaustChargeQi()
+        {
+            var card = new PlayableCard();
+            card.RuntimeBaseId = PlayableCard.BaseIdStart + 99;
+            card.Visual.Name = "灵植·七星粽马";
+            card.Visual.CardType = DiyCardType.Refine;
+            card.Effects.AutoGenerateDesc = true;
+            card.Effects.NativeSubcategoryOverride = EffectCatalog.SubcatTianZong;
+
+            StarEffectPlan p = card.Effects.Lv1;
+            p.ChargeQi = 2;
+            p.ExhaustUses = 1;
+            p.IsLianBengPassThrough = true;
+            p.IsPassiveCard = true;
+            p.OnOpening.Add(EffectStep.Anima(2));
+            p.OnRefine.Add(EffectStep.Buff(EffectCatalog.TargetEnemy, EffectCatalog.BuffXuRuo, 1));
+            p.CostWaives.Add(new CostWaiveRule
+            {
+                WaiveTarget = EffectCatalog.WaiveAnima,
+                Condition = new ConditionSpec { Kind = EffectCatalog.CondXianJi }
+            });
+            var rep = new EffectReplaceRule
+            {
+                SourceKind = EffectCatalog.RepBuff,
+                SourceBuffId = EffectCatalog.BuffJiaGong,
+                Mode = EffectCatalog.RepModeReplace,
+                PassiveInDeck = true
+            };
+            var muciStep = EffectStep.Buff(EffectCatalog.TargetSelf, EffectCatalog.BuffMuCi, 0);
+            muciStep.Amount = new ValueExpr { Base = 0, ScaleSource = EffectCatalog.ScaleLastDelta };
+            rep.Steps.Add(muciStep);
+            p.Replaces.Add(rep);
+            p.Potencies.Add(new DebuffPotencyRule
+            {
+                Target = EffectCatalog.TargetEnemy,
+                DebuffKind = EffectCatalog.PotencyPoZhan,
+                DeltaPct = 25,
+                PassiveInDeck = true
+            });
+
+            string json = PlayableCardJson.SerializeCard(card, true);
+
+            // 1. CardDiy 依然完全兼容解析
+            DiyJsonImportResult diyRes = DiyCardJson.Deserialize(json);
+            Assert.True(diyRes.Ok, diyRes.Error);
+            Assert.Equal("灵植·七星粽马", diyRes.Cards[0].Name);
+
+            // 2. PlayableCardJson 完整无损还原全部 v3 字段
+            PlayableJsonImportResult parsed = PlayableCardJson.Deserialize(json);
+            Assert.True(parsed.Ok, parsed.Error);
+            PlayableCard restored = parsed.Cards[0];
+            Assert.Equal(EffectCatalog.SubcatTianZong, restored.Effects.NativeSubcategoryOverride);
+            Assert.Equal(2, restored.Effects.Lv1.ChargeQi);
+            Assert.Equal(1, restored.Effects.Lv1.ExhaustUses);
+            Assert.True(restored.Effects.Lv1.IsLianBengPassThrough);
+            Assert.True(restored.Effects.Lv1.IsPassiveCard);
+            Assert.Single(restored.Effects.Lv1.OnOpening);
+            Assert.Single(restored.Effects.Lv1.OnRefine);
+            Assert.Single(restored.Effects.Lv1.CostWaives);
+            Assert.Single(restored.Effects.Lv1.Replaces);
+            Assert.Equal(EffectCatalog.BuffMuCi, restored.Effects.Lv1.Replaces[0].Steps[0].BuffId);
+            Assert.Single(restored.Effects.Lv1.Potencies);
+            Assert.Equal(25, restored.Effects.Lv1.Potencies[0].DeltaPct);
+
+            // 3. 自动描述包含所有新关键字
+            string desc = restored.Visual.DescLv1;
+            Assert.Contains("[耗尽]", desc);
+            Assert.Contains("[蓄灵]+2", desc);
+            Assert.Contains("[被动]", desc);
+            Assert.Contains("[开局]", desc);
+            Assert.Contains("[炼化]", desc);
+            Assert.Contains("不消耗灵气", desc);
+            Assert.Contains("替换为", desc);
+            Assert.Contains("[破绽]效果提升25%", desc);
         }
     }
 }

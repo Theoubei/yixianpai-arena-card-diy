@@ -1,9 +1,9 @@
 {
   "id": "com.cuanbei.arenacarddiy",
   "name": "练习场自定义卡牌",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Cuanbei",
-  "description": "在练习场（com.yx.arena）与卡牌 DIY 编辑器（com.cuanbei.carddiy）前置下，为自定义卡牌可视化编排 1/2/3 级实战战斗效果（攻防灵气血量、体魄与属性差值、消耗指定层数卦象/资源、动态段数、重复检定、负面减半、击伤触发、成长、下张牌附魔、持续增益修改器），与练习场零钩子冲突，支持无缝顶栏入口、一键同步 CardDiy 卡库与双向 JSON 导入导出。",
+  "description": "在练习场（com.yx.arena）与卡牌 DIY 编辑器（com.cuanbei.carddiy）前置下，高自由度可视化编排 1/2/3 级实战卡牌：全面支持木刺、七星定魂停回合、龙再动上限、崩拳连顺延附魔、转移Buff、奇偶格/先机/后招/蓄灵/耗尽、条件免耗、持续效果替换、虚弱破绽倍率增减、跳过下张牌、单/全部负面计数与四则公式、下一次攻击附带、被动/开局/炼化灵植生效、以及粽子牌与马牌活动机制，与练习场零钩子冲突。",
   "sdkVersion": ">=1.0.0 <2.0.0",
   "sandboxOnly": true,
   "dependencies": [
@@ -19,11 +19,17 @@
   "provides": {
     "hooks": [
       "BattleExecuter.BeforeBattleStarted",
+      "FaZeFunctions.OnBattleStarted",
+      "BattleCharacter.TriggerOpening",
+      "ReadyLayer.OnRefineSucceed",
+      "CardActionBase.CheckAnima",
       "CardActionBase.CheckAdjacentEffectsBeforeCard",
       "CardActionBase.CheckAdjacentEffectsAfterCard",
       "BattleCharacter.ShiftKeYinCard",
       "BattleCharacter.OnTurnEnded",
       "BattleCharacter.AfterHpModifyEffect",
+      "BattleCharacter.CalculateAttack",
+      "DamageInfo.Create",
       "BattleCharacter.ModifyTiPo",
       "BattleCharacter.ModifyBuffValue",
       "BattleCharacter.ModifyDef",
@@ -32,6 +38,7 @@
       "CardItem.LoadIcon",
       "CardItem.ApplyCardFace",
       "CardItem.RefreshDescription",
+      "ConfigManager.GetCardConfigsAllRarity",
       "TranslateUtil.GetCardNameTranslate",
       "TranslateUtil.GetCardDescTranslate"
     ],

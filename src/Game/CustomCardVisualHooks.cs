@@ -1,5 +1,6 @@
 #if YX_GAME
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
 using ArenaCardDiy.Core;
@@ -49,6 +50,34 @@ namespace ArenaCardDiy.Game
             _ctx.Hooks.TryPostfix("CardItem", "ApplyCardFace", 4, OnApplyCardFacePostfix);
             _ctx.Hooks.TryPostfix("CardItem", "LoadIcon", 2, OnLoadIconPostfix);
             _ctx.Hooks.TryPostfix("CardItem", "RefreshDescription", 0, OnRefreshDescriptionPostfix);
+            _ctx.Hooks.TryPostfix("ConfigManager", "GetCardConfigsAllRarity", 1, OnGetCardConfigsAllRarityPostfix);
+        }
+
+        /// <summary>
+        /// 保证双击预览（CardDetailPanel）查询自定义卡牌三档星级时严格按 1级 → 2级 → 3级升序排列，
+        /// 彻底避免 Dictionary 槽位顺序波动导致星级倒序。
+        /// </summary>
+        void OnGetCardConfigsAllRarityPostfix(HookContext h)
+        {
+            if (h.Args == null || h.Args.Length < 1 || !(h.Args[0] is int)) return;
+            int cardId = (int)h.Args[0];
+            if (!PlayableCard.IsCustomCardId(cardId)) return;
+            List<CardConfig> list = h.Result as List<CardConfig>;
+            if (list == null || list.Count <= 1) return;
+
+            // 简单稳定的插入排序（最多 3 项，零闭包、零泛型比较器，100% ILRuntime 安全）
+            for (int i = 1; i < list.Count; i++)
+            {
+                CardConfig key = list[i];
+                if (key == null) continue;
+                int j = i - 1;
+                while (j >= 0 && list[j] != null && list[j].rarity > key.rarity)
+                {
+                    list[j + 1] = list[j];
+                    j--;
+                }
+                list[j + 1] = key;
+            }
         }
 
         bool OnGetCardName(HookContext h)
