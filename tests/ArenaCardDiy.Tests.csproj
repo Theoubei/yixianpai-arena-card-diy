@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS1701;CS1702</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 编译纯 Core 源码（含前置 CardDiy 的纯 Core 源码只读链接），不定义 YX_GAME -->
+    <Compile Include="..\..\card-diy\src\Core\*.cs" Link="CardDiyCore\%(Filename)%(Extension)" />
+    <Compile Include="..\src\Core\*.cs" Link="src\Core\%(Filename)%(Extension)" />
+    <Compile Include="..\src\ArenaCardDiyMod.cs" Link="src\ArenaCardDiyMod.cs" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Yx.ModSdk.Core"><HintPath>$(YxSdkDir)netstandard2.0\Yx.ModSdk.Core.dll</HintPath></Reference>
+    <Reference Include="Yx.ModSdk.Testing"><HintPath>$(YxSdkDir)netstandard2.0\Yx.ModSdk.Testing.dll</HintPath></Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <Target Name="CheckSdk" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(YxSdkDir)netstandard2.0\Yx.ModSdk.Testing.dll')" Text="找不到 SDK 测试 DLL（YxSdkDir=$(YxSdkDir)）：确认仓库自带的 sdk/ 目录存在。" />
+  </Target>
+</Project>

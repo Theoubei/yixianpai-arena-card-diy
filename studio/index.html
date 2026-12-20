@@ -1,0 +1,2004 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>练习场自定义卡牌工作台 · Arena Card DIY</title>
+<style>
+  :root {
+    --bg: #0f131a;
+    --panel: #161c26;
+    --panel2: #1d2533;
+    --border: #2a3548;
+    --text: #e6edf7;
+    --muted: #8fa0b8;
+    --accent: #d4a656;
+    --accent2: #4aa3df;
+    --ok: #3fbf7f;
+    --warn: #e59c3c;
+    --danger: #e05d5d;
+    --purple: #b074e6;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+  }
+  button, input, select, textarea {
+    font-family: inherit; font-size: 13px; color: var(--text);
+  }
+  button {
+    background: var(--panel2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 10px; cursor: pointer;
+    transition: background .12s, border-color .12s;
+  }
+  button:hover { background: #263144; border-color: #3d4e6b; }
+  button.primary { background: #9b722c; border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: #b58636; }
+  button.ok { background: #216e4a; border-color: var(--ok); color: #fff; }
+  button.ok:hover { background: #2a885c; }
+  button.blue { background: #1e567d; border-color: var(--accent2); color: #fff; }
+  button.blue:hover { background: #286e9e; }
+  button.purple { background: #4c2d6e; border-color: var(--purple); color: #f0dfff; }
+  button.purple:hover { background: #623a8c; }
+  button.danger { background: #5a2222; border-color: var(--danger); color: #ffd9d9; }
+  button.danger:hover { background: #772c2c; }
+  button.sm { padding: 3px 7px; font-size: 12px; }
+  button.xs { padding: 2px 6px; font-size: 11.5px; }
+  input[type="text"], input[type="number"], select, textarea {
+    background: #10151e; border: 1px solid var(--border);
+    border-radius: 5px; padding: 5px 7px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  code {
+    background: #10151e; border: 1px solid #2b3547; border-radius: 4px;
+    padding: 0 4px; font-family: Consolas, monospace; font-size: 11.5px; color: #f0d08a;
+  }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* 顶栏 */
+  .topbar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 12px; background: #121720; border-bottom: 1px solid var(--border);
+  }
+  .brand { font-weight: 700; color: var(--accent); font-size: 15px; margin-right: 4px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; border-radius: 999px; font-size: 12px;
+    background: var(--panel2); border: 1px solid var(--border);
+  }
+  .pill.on { border-color: var(--ok); color: #9ff3c5; background: rgba(63,191,127,.14); }
+  .pill.off { color: var(--muted); }
+  .spacer { flex: 1; }
+
+  /* 主三栏 */
+  .main { display: grid; grid-template-columns: 248px 1fr 330px; flex: 1; min-height: 0; }
+  .col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+  .col:last-child { border-right: none; }
+  .col-head {
+    padding: 8px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .col-body { flex: 1; overflow-y: auto; padding: 10px; }
+
+  /* 左侧卡库 */
+  .card-item {
+    padding: 8px 9px; margin-bottom: 6px; border-radius: var(--radius);
+    background: var(--panel); border: 1px solid var(--border); cursor: pointer;
+  }
+  .card-item:hover { border-color: #465a7a; }
+  .card-item.active { border-color: var(--accent); background: #212836; }
+  .card-item .row1 { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .card-item .cname { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-item .meta { font-size: 11.5px; color: var(--muted); margin-top: 3px; display: flex; justify-content: space-between; }
+  .badge { font-size: 11px; padding: 1px 5px; border-radius: 4px; background: #263144; color: #b9cae0; }
+  .badge.ok { background: rgba(63,191,127,.18); color: #8ff0bc; }
+  .badge.link { background: rgba(74,163,223,.18); color: #96d2ff; }
+  .badge.off { background: rgba(224,93,93,.18); color: #f6aaaa; }
+
+  /* 中栏标签页与积木 */
+  .tabs { display: flex; gap: 6px; }
+  .tab { padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel2); cursor: pointer; }
+  .tab.active { background: var(--accent); color: #15120c; border-color: var(--accent); font-weight: 700; }
+  .star-tabs { display: inline-flex; gap: 4px; }
+  .star-tab { padding: 4px 10px; border-radius: 5px; font-size: 12px; }
+  .star-tab.active { background: var(--accent2); border-color: var(--accent2); color: #fff; font-weight: 600; }
+
+  .box {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px; margin-bottom: 10px;
+  }
+  .box-title {
+    font-weight: 700; color: var(--accent); margin-bottom: 8px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 11.5px; color: var(--muted); }
+  .inline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  .preset-bar {
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+    padding: 6px 8px; margin-bottom: 8px;
+    background: rgba(212,166,86,.08); border: 1px dashed rgba(212,166,86,.35); border-radius: 6px;
+  }
+  .fallback-banner {
+    padding: 6px 9px; margin-bottom: 8px; border-radius: 6px; font-size: 12px;
+    background: rgba(74,163,223,.12); border: 1px solid rgba(74,163,223,.38); color: #a9d9ff;
+    display: none; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .fallback-banner.show { display: flex; }
+
+  /* 富文本快捷工具栏 */
+  .rich-toolbar {
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 6px;
+  }
+  .btn-bold-wrap {
+    font-weight: 700; color: var(--accent); border-color: rgba(212,166,86,.6);
+    background: rgba(212,166,86,.14);
+  }
+  .btn-bold-wrap:hover { background: rgba(212,166,86,.26); }
+  .chip-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    margin-right: 4px; vertical-align: middle; border: 1px solid rgba(255,255,255,.28);
+  }
+  .color-tool {
+    display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; margin-bottom: 6px;
+    border-radius: 6px; background: #101620; border: 1px solid var(--border);
+  }
+  .color-tool-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .color-picker-input {
+    width: 32px; height: 26px; padding: 1px 2px; border-radius: 5px;
+    background: #0d121a; border: 1px solid var(--border); cursor: pointer; flex-shrink: 0;
+  }
+  .color-hex-input {
+    width: 82px; padding: 3px 6px; font-size: 12px; font-family: Consolas, monospace;
+    text-transform: uppercase; flex-shrink: 0;
+  }
+  .swatch-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .swatch-btn {
+    width: 18px; height: 18px; padding: 0; border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,.32); cursor: pointer; flex-shrink: 0;
+  }
+  .swatch-btn:hover { transform: scale(1.15); border-color: #fff; }
+  .swatch-btn.active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(212,166,86,.42); }
+
+  /* 效果积木卡片 */
+  .step-card {
+    background: #1a2230; border: 1px solid #303f58; border-left: 3px solid var(--accent2);
+    border-radius: 7px; padding: 8px; margin-bottom: 7px;
+  }
+  .step-card.kind-attack { border-left-color: #e0635a; }
+  .step-card.kind-def { border-left-color: #53a9e8; }
+  .step-card.kind-buff { border-left-color: #d4a656; }
+  .step-card.kind-if { border-left-color: #b074e6; background: #1c1f30; }
+  .step-card.kind-spend { border-left-color: #e59c3c; background: #231f1a; }
+  .step-card.kind-repeat { border-left-color: #3fbf7f; background: #172522; }
+  .step-card.kind-enchant { border-left-color: #6cc5ff; background: #172230; }
+  .step-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .step-sub {
+    margin-top: 6px; padding: 6px 8px; background: rgba(0,0,0,.22);
+    border-radius: 5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .branch-box {
+    margin-top: 7px; padding-left: 10px; border-left: 2px dashed #5d4a88;
+  }
+  .branch-label { font-size: 11.5px; color: #c7a6f5; margin: 4px 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+  .trigger-card {
+    background: #1a2529; border: 1px solid #2e4b52; border-left: 3px solid var(--ok);
+    border-radius: 7px; padding: 8px; margin-bottom: 8px;
+  }
+  .mod-card {
+    background: #231f2a; border: 1px solid #483b60; border-left: 3px solid var(--accent);
+    border-radius: 7px; padding: 7px 8px; margin-bottom: 6px;
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .num-sm { width: 64px; }
+  .num-xs { width: 52px; }
+
+  /* 右侧预览 */
+  .preview-stage {
+    background: radial-gradient(circle at 50% 35%, #242d3e, #11161f);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    min-height: 360px; display: flex; align-items: center; justify-content: center;
+    padding: 10px; position: relative; overflow: hidden;
+  }
+  .preview-stage img { max-width: 100%; max-height: 410px; object-fit: contain; }
+  .preview-empty { color: var(--muted); text-align: center; padding: 20px; line-height: 1.7; }
+  .toast {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: #1e2838; border: 1px solid var(--accent); color: #fff;
+    padding: 8px 16px; border-radius: 999px; font-size: 13px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.55); opacity: 0; pointer-events: none;
+    transition: opacity .2s; z-index: 999;
+  }
+  .toast.show { opacity: 1; }
+
+  /* 弹窗 */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,.65);
+    display: none; align-items: center; justify-content: center; z-index: 900;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: min(760px, 92vw); max-height: 86vh; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column;
+  }
+  .modal-head { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+  .modal-body { padding: 12px 14px; overflow-y: auto; flex: 1; }
+  .modal-foot { padding: 10px 14px; border-top: 1px solid var(--border); display: flex; gap: 8px; justify-content: flex-end; }
+  .official-list { max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: 6px; }
+  .official-row {
+    padding: 5px 8px; border-bottom: 1px solid #222c3c; display: flex; justify-content: space-between;
+    cursor: pointer; font-size: 12px;
+  }
+  .official-row:hover { background: #263144; }
+  .muted { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <span class="brand">⚔️ 练习场自定义卡牌工作台</span>
+    <span id="arenaPill" class="pill off">练习场：检测中…</span>
+    <span id="cardDiyPill" class="pill off">CardDiy：检测中…</span>
+    <div class="spacer"></div>
+    <button class="ok sm" onclick="dealCurrent(1)">发 1 级</button>
+    <button class="ok sm" onclick="dealCurrent(2)">发 2 级</button>
+    <button class="ok sm" onclick="dealCurrent(3)">发 3 级</button>
+    <button class="blue sm" onclick="openArenaGallery()">打开自定义图鉴</button>
+    <button class="sm" onclick="hotRefreshArena()">热刷新牌桌</button>
+    <button class="primary sm" onclick="syncCardDiyLive()">从 CardDiy 实时同步</button>
+    <button class="sm" onclick="openJsonModal()">导入 / 导出 JSON</button>
+  </div>
+
+  <div class="main">
+    <!-- 左栏：卡库 -->
+    <div class="col">
+      <div class="col-head">
+        <input id="libSearch" type="text" placeholder="搜索卡名 / ID…" style="flex:1;min-width:100px" oninput="renderLibrary()" />
+        <button class="primary sm" onclick="createCard()">+ 新建</button>
+        <button class="sm" onclick="duplicateCard()">复制</button>
+        <button class="danger sm" onclick="deleteCard()">删</button>
+      </div>
+      <div id="libList" class="col-body"></div>
+      <div class="col-head" style="border-top:1px solid var(--border);border-bottom:none;">
+        <button class="sm" style="flex:1" onclick="importLatestCardDiy()">导入 CardDiy 最新 JSON</button>
+        <button class="sm" onclick="openCardDiyFolder('root')">打开目录</button>
+      </div>
+    </div>
+
+    <!-- 中栏：核心编辑器 -->
+    <div class="col">
+      <div class="col-head">
+        <div class="tabs">
+          <div id="tabEffects" class="tab active" onclick="switchTab('effects')">⚡ 战斗效果积木</div>
+          <div id="tabVisual" class="tab" onclick="switchTab('visual')">🎨 卡面外观与立绘</div>
+        </div>
+        <div class="spacer"></div>
+        <label class="inline" style="cursor:pointer;">
+          <input id="chkEnabled" type="checkbox" onchange="onFieldChange()" />
+          <span>启用到练习场</span>
+        </label>
+        <span id="runtimeIdBadge" class="badge">#--</span>
+      </div>
+
+      <div class="col-body">
+        <!-- Tab 1: 效果编排 -->
+        <div id="paneEffects">
+          <div class="box">
+            <div class="box-title">
+              <div class="inline">
+                <span>编辑星级：</span>
+                <div class="star-tabs">
+                  <button id="starBtn1" class="star-tab active" onclick="switchStar(1)">1 级</button>
+                  <button id="starBtn2" class="star-tab" onclick="switchStar(2)">2 级</button>
+                  <button id="starBtn3" class="star-tab" onclick="switchStar(3)">3 级</button>
+                </div>
+                <button class="sm" onclick="copyCurrentStarToAll()">复制到全部三档</button>
+              </div>
+              <label class="inline" style="font-weight:400;font-size:12px;cursor:pointer;">
+                <input id="chkAutoDesc" type="checkbox" onchange="onAutoDescToggle()" />
+                <span>按效果自动生成描述</span>
+              </label>
+            </div>
+            <div id="starFallbackBanner" class="fallback-banner">
+              <span id="starFallbackText"></span>
+              <button class="xs blue" onclick="copyFallbackIntoCurrentStar()">从低星级复制过来编辑</button>
+            </div>
+            <div class="grid3">
+              <div class="field">
+                <label>当前星级灵气消耗</label>
+                <input id="effAnimaCost" type="number" min="0" max="99" onchange="onEffCostChange()" />
+              </div>
+              <div class="field">
+                <label>当前星级生命消耗</label>
+                <input id="effHpCost" type="number" min="0" max="99" onchange="onEffCostChange()" />
+              </div>
+              <div class="field">
+                <label>牌型（普通/消耗/持续/炼化/变化）</label>
+                <select id="effCardType" onchange="onEffCardTypeChange()">
+                  <option value="Normal">普通</option>
+                  <option value="Consume">消耗</option>
+                  <option value="Sustain">持续</option>
+                  <option value="Refine">炼化</option>
+                  <option value="Change">变化</option>
+                </select>
+              </div>
+            </div>
+            <div class="inline" style="margin-top:8px;">
+              <label class="inline" style="cursor:pointer;">
+                <input id="effActionAgain" type="checkbox" onchange="onEffActionAgainChange()" />
+                <span>无条件[再次行动]（条件再动请在下方添加条件/消耗分支）</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="box">
+            <div class="box-title">
+              <span>出牌即时效果（按顺序执行）</span>
+              <div class="inline">
+                <button class="sm" onclick="addStep('attack')">+ 攻击</button>
+                <button class="sm" onclick="addStep('def')">+ 加防</button>
+                <button class="sm" onclick="addStep('anima')">+ 灵气</button>
+                <button class="sm" onclick="addStep('tipo')">+ 体魄</button>
+                <button class="sm" onclick="addStep('buff')">+ Buff/负面</button>
+                <button class="sm" onclick="addStep('spend')">+ 消耗资源/卦象</button>
+                <button class="sm" onclick="addStep('repeat')">+ 重复 N 次</button>
+                <button class="sm" onclick="addStep('halve_debuffs')">+ 负面减半</button>
+                <button class="sm purple" onclick="addStep('enchant_next')">+ 下张牌附魔</button>
+                <button class="sm blue" onclick="addStep('if')">+ 条件 IF</button>
+              </div>
+            </div>
+
+            <div class="preset-bar">
+              <span class="muted" style="color:var(--accent);font-weight:600;">⚡ 快捷套路模板：</span>
+              <button class="xs" onclick="applyPreset('tipo_atk')" title="百杀破境掌类：基础攻+按自身体魄缩放">体魄加成攻</button>
+              <button class="xs" onclick="applyPreset('tipo_def')" title="极·探马掌类：加体魄+每X体魄加防">体魄加防</button>
+              <button class="xs" onclick="applyPreset('spend_gua')" title="消耗1层卦象触发追加攻/再动">耗卦象触发</button>
+              <button class="xs" onclick="applyPreset('spend_all_gua')" title="消耗全部卦象，每层加攻">耗全部卦象</button>
+              <button class="xs" onclick="applyPreset('repeat_rng')" title="五马轰顶类：重复5次30%概率造成10攻">重复5次随机</button>
+              <button class="xs" onclick="applyPreset('tiger_halve')" title="猛虎下山类：负面减半+每减1层+2攻+双倍气势">负面减半双气势</button>
+              <button class="xs" onclick="applyPreset('maxhp_diff_enchant')" title="崩拳·刚劲类：双方生命上限差加防并附魔下一张崩拳">血差加防+附魔下张</button>
+              <button class="xs" onclick="applyPreset('kunwu_mod')" title="锟铻劲环类：体魄+1，本场每次加体魄与气势额外+1">持续体魄/气势+1</button>
+            </div>
+
+            <div id="onPlayList"></div>
+          </div>
+
+          <div class="box">
+            <div class="box-title">
+              <span>持续属性 / Buff 增益修改器（例：每次加体魄或气势额外 +1 点）</span>
+              <div class="inline">
+                <button class="sm primary" onclick="addModifier('tipo', 16, 1)">+ 加体魄额外 +1</button>
+                <button class="sm primary" onclick="addModifier('buff', 16, 1)">+ 加气势额外 +1</button>
+                <button class="sm" onclick="addModifier('buff', 6, 1)">+ 其他属性/Buff 修改器</button>
+              </div>
+            </div>
+            <div id="modifierList"></div>
+          </div>
+
+          <div class="box">
+            <div class="box-title">
+              <span>持续 / 被动触发钩子（打出该牌后本场生效）</span>
+              <button class="sm ok" onclick="addTrigger()">+ 添加持续触发器</button>
+            </div>
+            <div id="triggerList"></div>
+          </div>
+
+          <div class="box">
+            <div class="box-title">
+              <span>当前星级卡面描述</span>
+              <label class="inline" style="font-weight:400;font-size:12px;cursor:pointer;" title="自动为攻、灵气、剑意数值按官方色着色；防御数值默认不自动染色（如需染色可用 {防:5} 或自定义色）">
+                <input id="chkAutoColorNum" type="checkbox" onchange="onAutoColorToggle()" />
+                <span>自动按官方色染攻/灵/剑数值</span>
+              </label>
+            </div>
+            <div class="rich-toolbar">
+              <button class="sm" onclick="insertDescSnippet('[消耗]')"><span class="chip-dot" style="background:#B21D81"></span>[消耗]</button>
+              <button class="sm" onclick="insertDescSnippet('[持续]')"><span class="chip-dot" style="background:#B21D81"></span>[持续]</button>
+              <button class="sm" onclick="insertDescSnippet('[耗尽]')"><span class="chip-dot" style="background:#B21D81"></span>[耗尽]</button>
+              <button class="sm" onclick="insertDescSnippet('[击伤]')"><span class="chip-dot" style="background:#9D1022"></span>[击伤]</button>
+              <button class="sm" onclick="insertDescSnippet('[再次行动]')"><span class="chip-dot" style="background:#378E89"></span>[再次行动]</button>
+              <button class="sm" onclick="insertDescSnippet('[成长]')"><span class="chip-dot" style="background:#527E1D"></span>[成长]</button>
+            </div>
+            <div class="rich-toolbar">
+              <button class="sm btn-bold-wrap" onclick="wrapOrInsertBold()" title="选中文字点此或按 Ctrl+B 一键包上 [文字] 加粗（已包裹则取消）">[加粗] Ctrl+B</button>
+              <button class="sm" onclick="insertDescSnippet('{攻:5}攻')" title="显式攻色数值 #9D1022">{攻:5}攻</button>
+              <button class="sm" onclick="insertDescSnippet('{防:5}防')" title="显式防御金棕色数值 #9A6212（防御默认不自动染色）">{防:5}防</button>
+              <button class="sm" onclick="insertDescSnippet('{灵:1}灵气')" title="显式灵气蓝数值 #2C81BF">{灵:1}灵气</button>
+              <button class="sm" onclick="insertDescSnippet('{剑:2}剑意')" title="显式剑意朱红数值 #CF3521">{剑:2}剑意</button>
+            </div>
+            <div class="color-tool">
+              <div class="color-tool-row">
+                <input id="customColorPicker" class="color-picker-input" type="color" value="#9D1022" title="选择任意自定义颜色" oninput="onCustomColorPick(this.value)" />
+                <input id="customColorHex" class="color-hex-input" type="text" value="#9D1022" maxlength="9" title="十六进制色码（支持 #RGB / #RGBA / #RRGGBB / #RRGGBBAA）" oninput="onCustomColorHexInput(this.value)" />
+                <button class="sm" style="flex:1" onclick="wrapOrInsertCustomColor(false)" title="将选中文字套上 {#色码:文字}（不加粗），未选中则插入模板">套用彩字</button>
+                <button class="sm primary" style="flex:1" onclick="wrapOrInsertCustomColor(true)" title="将选中文字套上 [#色码:词条]（加粗自定义词条/机制），未选中则插入模板">加粗彩词条</button>
+              </div>
+              <div id="colorSwatches" class="swatch-row">
+                <span style="font-size:11px;color:var(--muted);margin-right:2px;">快捷色：</span>
+                <button type="button" class="swatch-btn active" data-hex="#9D1022" style="background:#9D1022" title="攻 / 击伤红 (#9D1022)" onclick="selectCustomColor('#9D1022')"></button>
+                <button type="button" class="swatch-btn" data-hex="#CF3521" style="background:#CF3521" title="剑意朱红 (#CF3521)" onclick="selectCustomColor('#CF3521')"></button>
+                <button type="button" class="swatch-btn" data-hex="#B21D81" style="background:#B21D81" title="消耗 / 持续 / 耗尽紫 (#B21D81)" onclick="selectCustomColor('#B21D81')"></button>
+                <button type="button" class="swatch-btn" data-hex="#378E89" style="background:#378E89" title="再次行动青 (#378E89)" onclick="selectCustomColor('#378E89')"></button>
+                <button type="button" class="swatch-btn" data-hex="#527E1D" style="background:#527E1D" title="成长绿 (#527E1D)" onclick="selectCustomColor('#527E1D')"></button>
+                <button type="button" class="swatch-btn" data-hex="#1E7B24" style="background:#1E7B24" title="词缀翠绿 (#1E7B24)" onclick="selectCustomColor('#1E7B24')"></button>
+                <button type="button" class="swatch-btn" data-hex="#2C81BF" style="background:#2C81BF" title="灵气蓝 (#2C81BF)" onclick="selectCustomColor('#2C81BF')"></button>
+                <button type="button" class="swatch-btn" data-hex="#9A6212" style="background:#9A6212" title="防御金棕 (#9A6212)" onclick="selectCustomColor('#9A6212')"></button>
+                <button type="button" class="swatch-btn" data-hex="#6A3AB2" style="background:#6A3AB2" title="秘法紫 (#6A3AB2)" onclick="selectCustomColor('#6A3AB2')"></button>
+                <button type="button" class="swatch-btn" data-hex="#2B221B" style="background:#2B221B" title="羊皮纸墨黑 (#2B221B，可局部关闭自动上色)" onclick="selectCustomColor('#2B221B')"></button>
+              </div>
+            </div>
+            <textarea id="starDescEditor" rows="3" style="width:100%;resize:vertical;" placeholder="例如：{攻:5}攻，6防&#10;[#CF3521:自定义机制]：获得{#2C81BF:2}点灵气&#10;[耗尽]" oninput="onStarDescInput()" onkeydown="onStarDescKeydown(event)"></textarea>
+            <div class="muted" style="margin-top:4px;line-height:1.5;">
+              官方词条：<code>[消耗]</code> <code>[持续]</code> <code>[耗尽]</code> <code>[击伤]</code> <code>[再次行动]</code> <code>[成长]</code>；任意加粗：选中文字点 <b>[加粗]</b> 或按 <code>Ctrl+B</code> 包上 <code>[词条]</code>；自定义色：<code>[#色码:加粗词条]</code> / <code>{#色码:彩字}</code> / <code>{攻:5}</code> / <code>&lt;color=#色码&gt;字&lt;/color&gt;</code>（防御数值默认不自动染色，需着色请用 <code>{防:5}</code> 或自定义色）。
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: 卡面外观与立绘 -->
+        <div id="paneVisual" style="display:none;">
+          <div class="box">
+            <div class="box-title"><span>基础属性（与 CardDiy v4 100% 互通）</span></div>
+            <div class="grid3">
+              <div class="field">
+                <label>卡名（含云剑/狂剑/崩拳/五行灵名可触发原生联动）</label>
+                <input id="visName" type="text" maxlength="32" />
+              </div>
+              <div class="field">
+                <label>境界</label>
+                <select id="visRealm" onchange="onVisualChange()">
+                  <option value="LianQi">炼气</option>
+                  <option value="ZhuJi">筑基</option>
+                  <option value="JinDan">金丹</option>
+                  <option value="YuanYing">元婴</option>
+                  <option value="HuaShen">化神</option>
+                  <option value="FanXu">返虚</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>门派</label>
+                <select id="visSect" onchange="onVisualChange()">
+                  <option value="None">无门派</option>
+                  <option value="YunLingJianZong">云灵剑宗</option>
+                  <option value="QiXingGe">七星阁</option>
+                  <option value="WuXingDaoMeng">五行道盟</option>
+                  <option value="DuanXuanZong">锻玄宗</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>副职</label>
+                <select id="visCareer" onchange="onVisualChange()">
+                  <option value="None">无副职</option>
+                  <option value="LianDanShi">炼丹师</option>
+                  <option value="FuZhouShi">符咒师</option>
+                  <option value="QinShi">琴师</option>
+                  <option value="HuaShi">画师</option>
+                  <option value="ZhenFaShi">阵法师</option>
+                  <option value="LingZhiShi">灵植师</option>
+                  <option value="MingLiShi">命理师</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>子类别</label>
+                <select id="visSubcat" onchange="onVisualChange()">
+                  <option value="None">常规</option>
+                  <option value="JiYuan">机缘</option>
+                  <option value="Artifact">法宝</option>
+                  <option value="Pet">灵宠</option>
+                  <option value="MiShu">秘术</option>
+                  <option value="Growth">成长</option>
+                  <option value="Dream">梦境</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>皮肤品质流光（局内实时生效）</label>
+                <select id="visQuality" onchange="onVisualChange()">
+                  <option value="Normal">普通</option>
+                  <option value="NengPin">能品（边框流光）</option>
+                  <option value="YiPin">逸品（边框+全卡流光）</option>
+                  <option value="XianPin">仙品（强效流光）</option>
+                  <option value="YiHua">异画（水墨银边流光）</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid2" style="margin-top:8px;">
+              <div class="field">
+                <label>作者署名</label>
+                <input id="visAuthor" type="text" maxlength="24" onchange="onVisualChange()" />
+              </div>
+              <div class="field">
+                <label>备注</label>
+                <input id="visNotes" type="text" maxlength="80" onchange="onVisualChange()" />
+              </div>
+            </div>
+          </div>
+
+          <div class="box">
+            <div class="box-title">
+              <span>共享自定义 PNG 立绘（CardDiy/Images/）</span>
+              <div class="inline">
+                <input id="imgFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" style="display:none" onchange="onUploadImageFile(this)" />
+                <button class="sm primary" onclick="document.getElementById('imgFileInput').click()">上传新图片到 CardDiy/Images/</button>
+                <button class="sm" onclick="clearCustomArt()">清除自定义图</button>
+              </div>
+            </div>
+            <div class="grid2">
+              <div class="field">
+                <label>已托管 PNG 立绘</label>
+                <select id="visArtImage" onchange="onVisualChange()"></select>
+              </div>
+              <div class="field">
+                <label>原版回退立绘 ID（ArtCardId）</label>
+                <input id="visArtCardId" type="number" min="0" onchange="onVisualChange()" />
+              </div>
+            </div>
+            <div class="grid3" style="margin-top:8px;">
+              <div class="field">
+                <label>立绘缩放：<span id="lblScale">1.0</span></label>
+                <input id="visScale" type="range" min="0.25" max="3.0" step="0.05" value="1" oninput="onTransformInput()" />
+              </div>
+              <div class="field">
+                <label>水平偏移 X：<span id="lblOffX">0</span></label>
+                <input id="visOffX" type="range" min="-200" max="200" step="2" value="0" oninput="onTransformInput()" />
+              </div>
+              <div class="field">
+                <label>垂直偏移 Y：<span id="lblOffY">0</span></label>
+                <input id="visOffY" type="range" min="-200" max="200" step="2" value="0" oninput="onTransformInput()" />
+              </div>
+            </div>
+          </div>
+
+          <div class="box">
+            <div class="box-title"><span>搜索原版卡牌并套用立绘</span></div>
+            <div class="inline">
+              <input id="officialSearch" type="text" placeholder="输入原版卡名 / 门派 / ID 回车搜索…" style="flex:1" onkeydown="if(event.key==='Enter')searchOfficial()" />
+              <button class="sm" onclick="searchOfficial()">搜索</button>
+            </div>
+            <div id="officialList" class="official-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右栏：真机 1:1 离屏预览与一键操作 -->
+    <div class="col">
+      <div class="col-head">
+        <span style="font-weight:700;">真机 1:1 预览（CardDiy 引擎）</span>
+        <div class="spacer"></div>
+        <label class="inline" style="font-size:12px;cursor:pointer;">
+          <input id="chkTrio" type="checkbox" onchange="requestPreview()" />
+          <span>三连图</span>
+        </label>
+        <button class="sm" onclick="requestPreview()">刷新</button>
+      </div>
+      <div class="col-body">
+        <div id="previewStage" class="preview-stage">
+          <div class="preview-empty">点击「保存并热刷新」或「刷新」<br/>由前置 CardDiy 真机渲染 1:1 卡面</div>
+        </div>
+        <div id="previewWarn" class="muted" style="margin-top:6px;min-height:18px;"></div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+          <button class="primary" style="padding:9px;font-size:14px;" onclick="saveCard(true)">💾 保存并热刷新到练习场（Ctrl+S）</button>
+          <div class="grid3">
+            <button class="ok" onclick="saveAndDeal(1)">发 1 级</button>
+            <button class="ok" onclick="saveAndDeal(2)">发 2 级</button>
+            <button class="ok" onclick="saveAndDeal(3)">发 3 级</button>
+          </div>
+          <div class="grid2">
+            <button class="sm" onclick="exportToCardDiyFolder('selected')">导出单卡到 CardDiy/</button>
+            <button class="sm" onclick="exportToCardDiyFolder('all')">导出全库到 CardDiy/</button>
+          </div>
+          <div class="muted" style="line-height:1.6;">
+            • 练习场内顶栏右侧点「自定义图鉴」即可按练习场当前牌级发牌。<br/>
+            • 1+1 可合 2 级、2+2 可合 3 级，3 级已自动锁定不可再合。<br/>
+            • 2/3 级暂未配效果时，实战会自动沿用低星级已配效果。<br/>
+            • 退出练习场回大厅后自定义牌自动卸载，不影响正常对局。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 导入导出 JSON 弹窗 -->
+<div id="jsonModal" class="modal-bg">
+  <div class="modal">
+    <div class="modal-head">
+      <span>导入 / 导出 JSON（双向兼容 CardDiy v4 + 战斗效果）</span>
+      <button class="sm" onclick="closeJsonModal()">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="inline" style="margin-bottom:8px;">
+        <button class="sm" onclick="loadExportJson('selected')">生成当前单卡 JSON</button>
+        <button class="sm" onclick="loadExportJson('all')">生成全卡库 JSON</button>
+        <button class="sm primary" onclick="copyJsonBox()">复制 JSON</button>
+        <button class="sm" onclick="downloadJsonBox()">下载 .json 文件</button>
+        <input id="jsonFileInput" type="file" accept=".json,application/json" style="display:none" onchange="onLoadJsonFile(this)" />
+        <button class="sm blue" onclick="document.getElementById('jsonFileInput').click()">从本地文件读取…</button>
+      </div>
+      <textarea id="jsonText" rows="15" style="width:100%;font-family:Consolas,monospace;font-size:12px;" placeholder="粘贴单卡或卡包 JSON（支持 CardDiy 导出的纯卡面 JSON，或含战斗效果的完整 JSON）…"></textarea>
+    </div>
+    <div class="modal-foot">
+      <button class="sm ok" onclick="doImportJson(false)">追加导入到卡库</button>
+      <button class="sm danger" onclick="doImportJson(true)">覆盖替换当前卡库</button>
+      <button class="sm" onclick="closeJsonModal()">取消</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get('token') || '';
+let STATE = { cards: [], selectedIndex: -1, arena: {}, cardDiy: {}, images: [], buffs: [] };
+let CUR_TAB = 'effects';
+let CUR_STAR = 1;
+let DIRTY = false;
+let IME_COMPOSING = false;
+let PREVIEW_TIMER = null;
+
+const ACTION_OPTIONS = [
+  ['attack', '⚔️ 攻击'],
+  ['def', '🛡️ 加防'],
+  ['anima', '💧 增减灵气'],
+  ['buff', '✨ 增减 Buff/负面'],
+  ['tipo', '💪 增减体魄'],
+  ['max_tipo', '🏋️ 增减体魄上限'],
+  ['heal', '💚 恢复生命'],
+  ['direct_damage', '🩸 穿透直伤/自损'],
+  ['max_hp', '❤️ 增减生命上限'],
+  ['spend', '☯️ 消耗资源/卦象分支'],
+  ['repeat', '🔁 重复 N 次块'],
+  ['halve_debuffs', '🐯 所有负面状态减半'],
+  ['growth', '🌱 本牌成长 +N'],
+  ['enchant_next', '🪄 下张牌/关键词附魔'],
+  ['action_again', '⚡ 触发再次行动'],
+  ['remove_buff', '🧹 移除指定 Buff'],
+  ['cleanse_debuff', '🌿 清除负面状态'],
+  ['add_xingwei', '⭐ 当前格变星位'],
+  ['upgrade_deck_card', '⬆️ 临时升级牌组'],
+  ['if', '🔀 条件分支 IF/ELSE']
+];
+
+const SCALE_OPTIONS = [
+  ['none', '固定值（不缩放）'],
+  ['self_tipo', '自身体魄'],
+  ['self_tipo_max', '自身体魄上限'],
+  ['enemy_tipo', '敌方体魄'],
+  ['tipo_diff', '双方体魄差值'],
+  ['self_buff', '自身指定 Buff（如剑意/卦象/气势）'],
+  ['enemy_buff', '敌方指定 Buff'],
+  ['self_anima', '自身灵气'],
+  ['enemy_anima', '敌方灵气'],
+  ['self_def', '自身防御'],
+  ['enemy_def', '敌方防御'],
+  ['max_hp_diff', '双方生命上限差值'],
+  ['hp_diff', '双方当前生命差值'],
+  ['self_hp', '自身当前生命'],
+  ['enemy_hp', '敌方当前生命'],
+  ['self_max_hp', '自身生命上限'],
+  ['enemy_max_hp', '敌方生命上限'],
+  ['self_lost_hp', '自身已损生命'],
+  ['self_debuff_count', '自身负面总层数'],
+  ['enemy_debuff_count', '敌方负面总层数'],
+  ['wuxing_active_count', '已激活五行种类数'],
+  ['last_delta', '上次消耗 / 减半 / 清除层数'],
+  ['growth', '本牌本场[成长]值'],
+  ['play_count', '本场已打出本牌次数']
+];
+
+const COND_OPTIONS = [
+  ['lianyun', '云剑连云（上一张为云剑）'],
+  ['houzhao', '后招触发条件'],
+  ['xingwei', '当前格为星位'],
+  ['wounded', '击伤（本牌攻击造成实际掉血）'],
+  ['wuxing_active', '已激活指定五行'],
+  ['last_delta_cmp', '上次消耗/减半层数比较'],
+  ['self_buff_cmp', '自身 Buff 层数比较'],
+  ['enemy_buff_cmp', '敌方 Buff 层数比较'],
+  ['self_stat_cmp', '自身属性比较'],
+  ['enemy_stat_cmp', '敌方属性比较'],
+  ['gua_chance', '随机/卦象概率检定 (%)']
+];
+
+const STAT_OPTIONS = [
+  ['hp', '当前生命'],
+  ['hp_pct', '生命百分比 (%)'],
+  ['max_hp', '生命上限'],
+  ['def', '防御'],
+  ['anima', '灵气'],
+  ['tipo', '体魄'],
+  ['tipo_max', '体魄上限'],
+  ['max_hp_diff', '双方生命上限差'],
+  ['tipo_diff', '双方体魄差'],
+  ['debuff_count', '负面层数'],
+  ['wuxing_count', '已激活五行数']
+];
+
+const SPEND_RES_OPTIONS = [
+  ['buff', '指定 Buff（如卦象/剑意/气势）'],
+  ['anima', '灵气'],
+  ['tipo', '体魄'],
+  ['hp', '生命'],
+  ['def', '防御']
+];
+
+const SPEND_MODE_OPTIONS = [
+  ['exact', '精确消耗 N 点（不足走否则）'],
+  ['upto', '消耗全部或至多 N 点（N=0为全部）']
+];
+
+const TIMING_OPTIONS = [
+  ['turn_start', '每回合开始时'],
+  ['turn_end', '每回合结束时'],
+  ['on_hit', '每次受到伤害时'],
+  ['on_wound', '每次[击伤]对手时'],
+  ['after_card', '每次出牌后']
+];
+
+const MOD_TARGET_OPTIONS = [
+  ['tipo', '每次增加[体魄]'],
+  ['buff', '每次增加指定 Buff'],
+  ['def', '每次增加防御'],
+  ['anima', '每次增加灵气'],
+  ['max_hp', '每次增加生命上限']
+];
+
+const WUXING_BUFFS = [
+  [0, '任意五行'],
+  [237, '激活金灵'],
+  [238, '激活木灵'],
+  [239, '激活水灵'],
+  [240, '激活火灵'],
+  [241, '激活土灵']
+];
+
+function showToast(msg) {
+  if (!msg) return;
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+async function api(path, body) {
+  const opts = {
+    method: body !== undefined ? 'POST' : 'GET',
+    headers: { 'X-ArenaDiy-Token': TOKEN }
+  };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json; charset=utf-8';
+    opts.body = typeof body === 'string' ? body : JSON.stringify(body);
+  }
+  const resp = await fetch(path, opts);
+  const data = await resp.json();
+  if (!data.ok && data.error) showToast('⚠️ ' + data.error);
+  else if (data.message) showToast(data.message);
+  return data;
+}
+
+function currentCard() {
+  if (STATE.selectedIndex < 0 || STATE.selectedIndex >= STATE.cards.length) return null;
+  return STATE.cards[STATE.selectedIndex];
+}
+
+function getStarPlan(card, star) {
+  if (!card.gameplayEffects) {
+    card.gameplayEffects = {
+      effectVersion: 2,
+      autoGenerateDesc: false,
+      lv1: { onPlay: [], triggers: [], modifiers: [] },
+      lv2: { onPlay: [], triggers: [], modifiers: [] },
+      lv3: { onPlay: [], triggers: [], modifiers: [] }
+    };
+  }
+  const key = star === 3 ? 'lv3' : (star === 2 ? 'lv2' : 'lv1');
+  if (!card.gameplayEffects[key]) card.gameplayEffects[key] = { onPlay: [], triggers: [], modifiers: [] };
+  if (!card.gameplayEffects[key].onPlay) card.gameplayEffects[key].onPlay = [];
+  if (!card.gameplayEffects[key].triggers) card.gameplayEffects[key].triggers = [];
+  if (!card.gameplayEffects[key].modifiers) card.gameplayEffects[key].modifiers = [];
+  return card.gameplayEffects[key];
+}
+
+function isPlanEmpty(plan) {
+  if (!plan) return true;
+  return (!plan.onPlay || plan.onPlay.length === 0)
+    && (!plan.triggers || plan.triggers.length === 0)
+    && (!plan.modifiers || plan.modifiers.length === 0);
+}
+
+function findFallbackStar(card, star) {
+  const cur = getStarPlan(card, star);
+  if (!isPlanEmpty(cur)) return 0;
+  for (let s = star - 1; s >= 1; s--) {
+    if (!isPlanEmpty(getStarPlan(card, s))) return s;
+  }
+  return 0;
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function loadState(andPreview) {
+  const data = await api('/api/state');
+  if (!data.ok) return;
+  applyServerState(data, andPreview);
+}
+
+function applyServerState(data, andPreview) {
+  STATE.cards = data.cards || [];
+  STATE.selectedIndex = typeof data.selectedIndex === 'number' ? data.selectedIndex : -1;
+  STATE.arena = data.arena || {};
+  STATE.cardDiy = data.cardDiy || {};
+  STATE.images = data.images || [];
+  STATE.buffs = data.buffs || [];
+  DIRTY = false;
+  renderStatusPills();
+  renderLibrary();
+  renderEditor();
+  if (andPreview) schedulePreview(120);
+}
+
+function renderStatusPills() {
+  const ap = document.getElementById('arenaPill');
+  if (STATE.arena.inPlacement) {
+    ap.className = 'pill on';
+    ap.textContent = '练习场备战中 · 编辑方：' + (STATE.arena.editingSide || '我') + ' · 已注入 ' + (STATE.arena.injectedCount || 0) + ' 条';
+  } else if (STATE.arena.inBattle) {
+    ap.className = 'pill on';
+    ap.textContent = '练习场斗法中 · 已注入 ' + (STATE.arena.injectedCount || 0) + ' 条';
+  } else {
+    ap.className = 'pill off';
+    ap.textContent = '未在练习场（进场后自动注入）';
+  }
+  const cp = document.getElementById('cardDiyPill');
+  if (STATE.cardDiy.loaded) {
+    cp.className = 'pill on';
+    cp.textContent = 'CardDiy 已联机 · 目录：' + (STATE.cardDiy.folder || 'CardDiy');
+  } else {
+    cp.className = 'pill off';
+    cp.textContent = 'CardDiy 未就绪';
+  }
+}
+
+function renderLibrary() {
+  const q = (document.getElementById('libSearch').value || '').trim().toLowerCase();
+  const box = document.getElementById('libList');
+  let html = '';
+  for (let i = 0; i < STATE.cards.length; i++) {
+    const c = STATE.cards[i];
+    const name = c.name || '未命名';
+    const rid = c.runtimeBaseId ? ('#' + c.runtimeBaseId) : '';
+    if (q && name.toLowerCase().indexOf(q) < 0 && rid.indexOf(q) < 0 && (c.id || '').toLowerCase().indexOf(q) < 0) continue;
+    const active = i === STATE.selectedIndex ? ' active' : '';
+    const onBadge = c.enabledInArena !== false ? '<span class="badge ok">已启用</span>' : '<span class="badge off">停用</span>';
+    const linkBadge = c.sourceCardDiyId ? '<span class="badge link">CardDiy</span>' : '';
+    html += '<div class="card-item' + active + '" onclick="selectCard(' + i + ')">'
+      + '<div class="row1"><span class="cname">' + esc(name) + '</span><span>' + linkBadge + ' ' + onBadge + '</span></div>'
+      + '<div class="meta"><span>' + esc(c.realm) + ' · ' + esc(c.cardType) + '</span><span>' + esc(rid) + '</span></div>'
+      + '</div>';
+  }
+  if (!html) html = '<div class="muted" style="padding:12px;text-align:center;">暂无匹配卡牌</div>';
+  box.innerHTML = html;
+}
+
+function switchTab(tab) {
+  CUR_TAB = tab;
+  document.getElementById('tabEffects').classList.toggle('active', tab === 'effects');
+  document.getElementById('tabVisual').classList.toggle('active', tab === 'visual');
+  document.getElementById('paneEffects').style.display = tab === 'effects' ? '' : 'none';
+  document.getElementById('paneVisual').style.display = tab === 'visual' ? '' : 'none';
+}
+
+function switchStar(star) {
+  CUR_STAR = star;
+  for (let s = 1; s <= 3; s++) {
+    document.getElementById('starBtn' + s).classList.toggle('active', s === star);
+  }
+  renderEditor();
+  schedulePreview(80);
+}
+
+function renderEditor() {
+  const c = currentCard();
+  if (!c) {
+    document.getElementById('onPlayList').innerHTML = '<div class="muted">请先新建或选择一张卡牌</div>';
+    document.getElementById('modifierList').innerHTML = '';
+    document.getElementById('triggerList').innerHTML = '';
+    document.getElementById('starFallbackBanner').classList.remove('show');
+    return;
+  }
+
+  document.getElementById('chkEnabled').checked = c.enabledInArena !== false;
+  document.getElementById('runtimeIdBadge').textContent = c.runtimeBaseId ? ('#' + c.runtimeBaseId) : '未分配';
+
+  const plan = getStarPlan(c, CUR_STAR);
+  const g = c.gameplayEffects;
+  document.getElementById('chkAutoDesc').checked = !!g.autoGenerateDesc;
+  document.getElementById('chkAutoColorNum').checked = c.autoColorNumbers !== false;
+
+  // 高星级未配置时的自动回退提示
+  const fbStar = findFallbackStar(c, CUR_STAR);
+  const fbBanner = document.getElementById('starFallbackBanner');
+  if (fbStar > 0) {
+    document.getElementById('starFallbackText').textContent =
+      '当前 ' + CUR_STAR + ' 级效果为空：实战将自动回退沿用 ' + fbStar + ' 级已配置效果。';
+    fbBanner.classList.add('show');
+  } else {
+    fbBanner.classList.remove('show');
+  }
+
+  // 当前星级费用
+  const animaVal = CUR_STAR === 2 ? (c.animaCostLv2 >= 0 ? c.animaCostLv2 : c.animaCost)
+                 : (CUR_STAR === 3 ? (c.animaCostLv3 >= 0 ? c.animaCostLv3 : c.animaCost) : c.animaCost);
+  const hpVal = CUR_STAR === 2 ? (c.hpCostLv2 >= 0 ? c.hpCostLv2 : c.hpCost)
+              : (CUR_STAR === 3 ? (c.hpCostLv3 >= 0 ? c.hpCostLv3 : c.hpCost) : c.hpCost);
+  document.getElementById('effAnimaCost').value = animaVal || 0;
+  document.getElementById('effHpCost').value = hpVal || 0;
+  document.getElementById('effCardType').value = c.cardType || 'Normal';
+  document.getElementById('effActionAgain').checked = !!c.actionAgain;
+
+  const descKey = CUR_STAR === 3 ? 'descLv3' : (CUR_STAR === 2 ? 'descLv2' : 'descLv1');
+  const descEl = document.getElementById('starDescEditor');
+  descEl.value = c[descKey] || '';
+  descEl.readOnly = !!g.autoGenerateDesc;
+
+  // 渲染外观页
+  const nameInput = document.getElementById('visName');
+  if (!IME_COMPOSING) nameInput.value = c.name || '';
+  document.getElementById('visRealm').value = c.realm || 'LianQi';
+  document.getElementById('visSect').value = c.sect || 'None';
+  document.getElementById('visCareer').value = c.career || 'None';
+  document.getElementById('visSubcat').value = c.subcategory || 'None';
+  document.getElementById('visQuality').value = c.skinQuality || 'Normal';
+  document.getElementById('visAuthor').value = c.author || '';
+  document.getElementById('visNotes').value = c.notes || '';
+  document.getElementById('visArtCardId').value = c.artCardId || 0;
+
+  const imgSel = document.getElementById('visArtImage');
+  let imgHtml = '<option value="">（不使用自定义图，走原版立绘）</option>';
+  for (const fn of STATE.images) {
+    const sel = fn === (c.artImagePath || '') ? ' selected' : '';
+    imgHtml += '<option value="' + esc(fn) + '"' + sel + '>' + esc(fn) + '</option>';
+  }
+  if (c.artImagePath && STATE.images.indexOf(c.artImagePath) < 0) {
+    imgHtml += '<option value="' + esc(c.artImagePath) + '" selected>' + esc(c.artImagePath) + '（未在目录中）</option>';
+  }
+  imgSel.innerHTML = imgHtml;
+
+  document.getElementById('visScale').value = c.artScale || 1;
+  document.getElementById('visOffX').value = c.artOffsetX || 0;
+  document.getElementById('visOffY').value = c.artOffsetY || 0;
+  document.getElementById('lblScale').textContent = (c.artScale || 1).toFixed(2);
+  document.getElementById('lblOffX').textContent = Math.round(c.artOffsetX || 0);
+  document.getElementById('lblOffY').textContent = Math.round(c.artOffsetY || 0);
+
+  // 渲染积木列表、持续修改器、触发器
+  document.getElementById('onPlayList').innerHTML = renderStepListHtml(plan.onPlay, 'onPlay', 0);
+  renderModifiersHtml(plan.modifiers);
+  renderTriggersHtml(plan.triggers);
+}
+
+function buildOptions(arr, selected) {
+  return arr.map(([v, label]) => '<option value="' + esc(v) + '"' + (String(v) === String(selected) ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+}
+
+function buildBuffOptions(selectedId) {
+  const groups = { buff: '正面增益', debuff: '负面状态', wuxing: '五行激活', next_card: '下张牌增益', sustain: '原版持续心法' };
+  let html = '';
+  for (const cat of Object.keys(groups)) {
+    const items = STATE.buffs.filter(b => b.category === cat);
+    if (!items.length) continue;
+    html += '<optgroup label="' + groups[cat] + '">';
+    for (const b of items) {
+      html += '<option value="' + b.id + '"' + (Number(selectedId) === b.id ? ' selected' : '') + '>' + esc(b.name) + ' (' + b.id + ')</option>';
+    }
+    html += '</optgroup>';
+  }
+  return html;
+}
+
+function renderScaleSubRow(p, expr, labelText, setterFn) {
+  const sc = (expr && expr.scaleSource) || 'none';
+  let html = '<div class="step-sub">';
+  html += '<span class="muted">' + labelText + '：</span>';
+  html += '<select onchange="' + setterFn + '(\'' + p + '\',\'scaleSource\',this.value)">' + buildOptions(SCALE_OPTIONS, sc) + '</select>';
+  if (sc !== 'none') {
+    if (sc === 'self_buff' || sc === 'enemy_buff') {
+      html += '<select onchange="' + setterFn + '(\'' + p + '\',\'scaleBuffId\',Number(this.value))">' + buildBuffOptions(expr.scaleBuffId || 6) + '</select>';
+    }
+    html += '<span>×</span><input class="num-xs" type="number" value="' + (expr.scaleNumerator ?? 1) + '" onchange="' + setterFn + '(\'' + p + '\',\'scaleNumerator\',Number(this.value))" />';
+    html += '<span>÷</span><input class="num-xs" type="number" min="1" value="' + (expr.scaleDenominator ?? 1) + '" onchange="' + setterFn + '(\'' + p + '\',\'scaleDenominator\',Number(this.value))" />';
+    html += '<span>上限</span><input class="num-xs" type="number" min="0" value="' + (expr.scaleCap ?? 0) + '" title="0为不限" onchange="' + setterFn + '(\'' + p + '\',\'scaleCap\',Number(this.value))" />';
+    if (sc === 'self_buff' || sc === 'enemy_buff' || sc === 'self_anima' || sc === 'enemy_anima' || sc === 'self_def' || sc === 'enemy_def' || sc === 'self_tipo') {
+      html += '<label class="inline"><input type="checkbox" ' + (expr.consumeSource ? 'checked' : '') + ' onchange="' + setterFn + '(\'' + p + '\',\'consumeSource\',this.checked)" />消耗来源</label>';
+    }
+  }
+  html += '</div>';
+  return html;
+}
+
+function renderNestedAddButtons(listPath) {
+  return '<div class="inline">'
+    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'attack\')">+攻</button>'
+    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'def\')">+防</button>'
+    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'buff\')">+Buff</button>'
+    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'anima\')">+灵气</button>'
+    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'action_again\')">+再动</button>'
+    + '<button class="xs blue" onclick="addNestedStep(\'' + listPath + '\',\'if\')">+IF</button>'
+    + '</div>';
+}
+
+function renderStepListHtml(list, pathPrefix, depth) {
+  if (!list || !list.length) {
+    return '<div class="muted" style="padding:6px 2px;">（空，点击上方按钮或快捷模板添加效果积木）</div>';
+  }
+  let html = '';
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    const p = pathPrefix + '.' + i;
+    let kindCls = 'kind-buff';
+    if (s.kind === 'if') kindCls = 'kind-if';
+    else if (s.kind === 'attack' || s.kind === 'direct_damage') kindCls = 'kind-attack';
+    else if (s.kind === 'def') kindCls = 'kind-def';
+    else if (s.kind === 'spend') kindCls = 'kind-spend';
+    else if (s.kind === 'repeat') kindCls = 'kind-repeat';
+    else if (s.kind === 'enchant_next') kindCls = 'kind-enchant';
+
+    const amt = s.amount || (s.amount = { base: 0, scaleSource: 'none', scaleBuffId: 6, scaleNumerator: 1, scaleDenominator: 1, scaleCap: 0, consumeSource: false });
+
+    html += '<div class="step-card ' + kindCls + '">';
+    html += '<div class="step-head">';
+    html += '<select onchange="setStepField(\'' + p + '\',\'kind\',this.value)">' + buildOptions(ACTION_OPTIONS, s.kind) + '</select>';
+
+    if (s.kind === 'if') {
+      const cond = s.condition || (s.condition = { kind: 'lianyun', op: '>=', stat: 'hp', buffId: 6, threshold: 1, negate: false });
+      html += '<select onchange="setCondField(\'' + p + '\',\'kind\',this.value)">' + buildOptions(COND_OPTIONS, cond.kind) + '</select>';
+      if (cond.kind === 'wuxing_active') {
+        html += '<select onchange="setCondField(\'' + p + '\',\'buffId\',Number(this.value))">' + buildOptions(WUXING_BUFFS, cond.buffId || 0) + '</select>';
+      } else if (cond.kind === 'self_buff_cmp' || cond.kind === 'enemy_buff_cmp') {
+        html += '<select onchange="setCondField(\'' + p + '\',\'buffId\',Number(this.value))">' + buildBuffOptions(cond.buffId || 6) + '</select>';
+        html += '<select onchange="setCondField(\'' + p + '\',\'op\',this.value)">' + buildOptions([['>=','>='],['>','>'],['==','=='],['<=','<='],['<','<']], cond.op || '>=') + '</select>';
+        html += '<input class="num-xs" type="number" value="' + (cond.threshold ?? 1) + '" onchange="setCondField(\'' + p + '\',\'threshold\',Number(this.value))" />';
+      } else if (cond.kind === 'self_stat_cmp' || cond.kind === 'enemy_stat_cmp') {
+        html += '<select onchange="setCondField(\'' + p + '\',\'stat\',this.value)">' + buildOptions(STAT_OPTIONS, cond.stat || 'hp') + '</select>';
+        html += '<select onchange="setCondField(\'' + p + '\',\'op\',this.value)">' + buildOptions([['>=','>='],['>','>'],['==','=='],['<=','<='],['<','<']], cond.op || '>=') + '</select>';
+        html += '<input class="num-xs" type="number" value="' + (cond.threshold ?? 1) + '" onchange="setCondField(\'' + p + '\',\'threshold\',Number(this.value))" />';
+      } else if (cond.kind === 'last_delta_cmp') {
+        html += '<select onchange="setCondField(\'' + p + '\',\'op\',this.value)">' + buildOptions([['>=','>='],['>','>'],['==','=='],['<=','<='],['<','<']], cond.op || '>=') + '</select>';
+        html += '<input class="num-xs" type="number" value="' + (cond.threshold ?? 1) + '" onchange="setCondField(\'' + p + '\',\'threshold\',Number(this.value))" />';
+      } else if (cond.kind === 'gua_chance') {
+        html += '<span>概率</span><input class="num-xs" type="number" min="1" max="99" value="' + (cond.threshold ?? 50) + '" onchange="setCondField(\'' + p + '\',\'threshold\',Number(this.value))" /><span>%</span>';
+      }
+      html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (cond.negate ? 'checked' : '') + ' onchange="setCondField(\'' + p + '\',\'negate\',this.checked)" />取反</label>';
+    } else if (s.kind === 'spend') {
+      html += '<select onchange="setStepField(\'' + p + '\',\'spendResource\',this.value)">' + buildOptions(SPEND_RES_OPTIONS, s.spendResource || 'buff') + '</select>';
+      if ((s.spendResource || 'buff') === 'buff') {
+        html += '<select onchange="setStepField(\'' + p + '\',\'buffId\',Number(this.value))">' + buildBuffOptions(s.buffId || 1) + '</select>';
+      }
+      html += '<select onchange="setStepField(\'' + p + '\',\'spendMode\',this.value)">' + buildOptions(SPEND_MODE_OPTIONS, s.spendMode || 'exact') + '</select>';
+      html += '<span>数量</span><input class="num-xs" type="number" min="0" value="' + (amt.base ?? 1) + '" title="至多模式下 0 表示消耗全部" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
+    } else if (s.kind === 'repeat') {
+      html += '<span>重复次数</span><input class="num-xs" type="number" min="1" max="20" value="' + (amt.base ?? 2) + '" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
+    } else if (s.kind === 'enchant_next') {
+      html += '<span>目标牌名含</span><input type="text" style="width:110px" placeholder="空=任意下张牌" value="' + esc(s.filterName || '') + '" onchange="setStepField(\'' + p + '\',\'filterName\',this.value)" />';
+      html += '<span>生效张数</span><input class="num-xs" type="number" min="1" max="10" value="' + (s.count || 1) + '" onchange="setStepField(\'' + p + '\',\'count\',Number(this.value))" />';
+    } else if (s.kind === 'halve_debuffs') {
+      html += '<select onchange="setStepField(\'' + p + '\',\'target\',this.value)">' + buildOptions([['self', '自身'], ['enemy', '敌方']], s.target || 'self') + '</select>';
+      html += '<span class="muted">（减少总层数写入「上次消耗/减半层数」，供后续缩放）</span>';
+    } else {
+      if (s.kind !== 'action_again' && s.kind !== 'add_xingwei' && s.kind !== 'upgrade_deck_card' && s.kind !== 'growth') {
+        html += '<select onchange="setStepField(\'' + p + '\',\'target\',this.value)">' + buildOptions([['self', '自身'], ['enemy', '敌方']], s.target || 'self') + '</select>';
+      }
+      if (s.kind === 'buff' || s.kind === 'remove_buff') {
+        html += '<select onchange="setStepField(\'' + p + '\',\'buffId\',Number(this.value))">' + buildBuffOptions(s.buffId || 6) + '</select>';
+      }
+      if (s.kind !== 'action_again' && s.kind !== 'add_xingwei' && s.kind !== 'remove_buff') {
+        html += '<span>基础</span><input class="num-sm" type="number" value="' + (amt.base ?? 0) + '" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
+      }
+      if (s.kind === 'attack') {
+        const dynCount = !!(s.countExpr && s.countExpr.scaleSource && s.countExpr.scaleSource !== 'none');
+        if (!dynCount) {
+          html += '<span>段数</span><input class="num-xs" type="number" min="1" max="20" value="' + (s.count || 1) + '" onchange="setStepField(\'' + p + '\',\'count\',Number(this.value))" />';
+        } else {
+          html += '<span>基础段数</span><input class="num-xs" type="number" min="1" max="20" value="' + (s.countExpr.base || 1) + '" onchange="setCountExprField(\'' + p + '\',\'base\',Number(this.value))" />';
+        }
+        html += '<label class="inline" style="font-size:12px;" title="开启后可按体魄/灵气/Buff等动态增加攻击段数"><input type="checkbox" ' + (dynCount ? 'checked' : '') + ' onchange="toggleDynCount(\'' + p + '\',this.checked)" />动态段数</label>';
+        html += '<span>随机上限</span><input class="num-xs" type="number" min="0" value="' + (s.randomMax || 0) + '" title="0表示固定攻" onchange="setStepField(\'' + p + '\',\'randomMax\',Number(this.value))" />';
+        html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (s.ignoreDef ? 'checked' : '') + ' onchange="setStepField(\'' + p + '\',\'ignoreDef\',this.checked)" />无视防御</label>';
+        html += '<span>气势倍率</span><select onchange="setStepField(\'' + p + '\',\'qiShiMult\',Number(this.value))">' + buildOptions([[1,'1x'],[2,'2x'],[3,'3x']], s.qiShiMult || 1) + '</select>';
+        html += '<span>剑意倍率</span><select onchange="setStepField(\'' + p + '\',\'jianYiMult\',Number(this.value))">' + buildOptions([[1,'1x'],[2,'2x'],[3,'3x']], s.jianYiMult || 1) + '</select>';
+      } else if (s.kind === 'def') {
+        html += '<span>随机上限</span><input class="num-xs" type="number" min="0" value="' + (s.randomMax || 0) + '" title="0表示固定防" onchange="setStepField(\'' + p + '\',\'randomMax\',Number(this.value))" />';
+      }
+    }
+
+    html += '<div class="spacer"></div>';
+    html += '<button class="sm" onclick="moveStep(\'' + pathPrefix + '\',' + i + ',-1)">↑</button>';
+    html += '<button class="sm" onclick="moveStep(\'' + pathPrefix + '\',' + i + ',1)">↓</button>';
+    html += '<button class="sm danger" onclick="delStep(\'' + pathPrefix + '\',' + i + ')">✕</button>';
+    html += '</div>';
+
+    // 数值动态缩放区
+    const hasAmtScale = s.kind !== 'if' && s.kind !== 'action_again' && s.kind !== 'add_xingwei'
+      && s.kind !== 'remove_buff' && s.kind !== 'halve_debuffs' && s.kind !== 'enchant_next';
+    if (hasAmtScale) {
+      const lbl = s.kind === 'repeat' ? '次数缩放' : (s.kind === 'spend' ? '消耗量缩放' : '动态缩放');
+      html += renderScaleSubRow(p, amt, lbl, 'setAmtField');
+    }
+
+    // 攻击动态段数缩放区
+    if (s.kind === 'attack' && s.countExpr && s.countExpr.scaleSource && s.countExpr.scaleSource !== 'none') {
+      html += renderScaleSubRow(p, s.countExpr, '段数动态缩放', 'setCountExprField');
+    }
+
+    // 嵌套分支（IF / SPEND / REPEAT / ENCHANT_NEXT / HALVE_DEBUFFS）
+    if (depth < 3) {
+      if (s.kind === 'if' || s.kind === 'spend') {
+        if (!s.thenSteps) s.thenSteps = [];
+        if (!s.elseSteps) s.elseSteps = [];
+        const okLabel = s.kind === 'spend' ? '✅ 消耗成功时执行（可用「上次消耗层数」缩放）：' : '✅ 满足条件时执行：';
+        const failLabel = s.kind === 'spend' ? '❌ 资源不足/未消耗时（可选）：' : '❌ 否则（可选）：';
+        html += '<div class="branch-box">';
+        html += '<div class="branch-label"><span>' + okLabel + '</span>' + renderNestedAddButtons(p + '.thenSteps') + '</div>';
+        html += renderStepListHtml(s.thenSteps, p + '.thenSteps', depth + 1);
+        html += '<div class="branch-label"><span>' + failLabel + '</span>' + renderNestedAddButtons(p + '.elseSteps') + '</div>';
+        html += renderStepListHtml(s.elseSteps, p + '.elseSteps', depth + 1);
+        html += '</div>';
+      } else if (s.kind === 'repeat') {
+        if (!s.thenSteps) s.thenSteps = [];
+        html += '<div class="branch-box">';
+        html += '<div class="branch-label"><span>🔁 每次重复执行：</span>' + renderNestedAddButtons(p + '.thenSteps') + '</div>';
+        html += renderStepListHtml(s.thenSteps, p + '.thenSteps', depth + 1);
+        html += '</div>';
+      } else if (s.kind === 'enchant_next') {
+        if (!s.thenSteps) s.thenSteps = [];
+        html += '<div class="branch-box">';
+        html += '<div class="branch-label"><span>🪄 附加到目标牌的额外效果：</span>' + renderNestedAddButtons(p + '.thenSteps') + '</div>';
+        html += renderStepListHtml(s.thenSteps, p + '.thenSteps', depth + 1);
+        html += '</div>';
+      }
+    }
+
+    html += '</div>';
+  }
+  return html;
+}
+
+function renderModifiersHtml(modifiers) {
+  const box = document.getElementById('modifierList');
+  if (!modifiers || !modifiers.length) {
+    box.innerHTML = '<div class="muted">暂无持续增益修改器（例如锟铻劲环：「每次增加体魄与气势时多加 1 点」）</div>';
+    return;
+  }
+  let html = '';
+  for (let i = 0; i < modifiers.length; i++) {
+    const m = modifiers[i];
+    html += '<div class="mod-card">';
+    html += '<select onchange="setModField(' + i + ',\'targetKind\',this.value)">' + buildOptions(MOD_TARGET_OPTIONS, m.targetKind || 'tipo') + '</select>';
+    if ((m.targetKind || 'tipo') === 'buff') {
+      html += '<select onchange="setModField(' + i + ',\'buffId\',Number(this.value))">' + buildBuffOptions(m.buffId || 16) + '</select>';
+    }
+    html += '<span>额外 +</span><input class="num-xs" type="number" min="1" max="999" value="' + (m.bonus || 1) + '" onchange="setModField(' + i + ',\'bonus\',Number(this.value))" />';
+    html += '<span>最多</span><input class="num-xs" type="number" min="0" max="99" value="' + (m.maxTriggers || 0) + '" title="0=不限次" onchange="setModField(' + i + ',\'maxTriggers\',Number(this.value))" /><span>次(0=不限)</span>';
+    html += '<div class="spacer"></div>';
+    html += '<button class="sm danger" onclick="delModifier(' + i + ')">删</button>';
+    html += '</div>';
+  }
+  box.innerHTML = html;
+}
+
+function renderTriggersHtml(triggers) {
+  const box = document.getElementById('triggerList');
+  if (!triggers || !triggers.length) {
+    box.innerHTML = '<div class="muted">暂无持续/被动触发器（适合每回合加防、受伤反伤、每次击伤追击等）</div>';
+    return;
+  }
+  let html = '';
+  for (let i = 0; i < triggers.length; i++) {
+    const t = triggers[i];
+    const p = 'triggers.' + i + '.steps';
+    html += '<div class="trigger-card">';
+    html += '<div class="step-head">';
+    html += '<span>触发时机</span><select onchange="setTrigField(' + i + ',\'timing\',this.value)">' + buildOptions(TIMING_OPTIONS, t.timing || 'turn_start') + '</select>';
+    html += '<span>最多触发</span><input class="num-xs" type="number" min="0" max="99" value="' + (t.maxTriggers || 0) + '" title="0表示不限次数" onchange="setTrigField(' + i + ',\'maxTriggers\',Number(this.value))" /><span>次(0=不限)</span>';
+    html += '<div class="spacer"></div>';
+    html += '<button class="sm" onclick="addNestedStep(\'' + p + '\',\'def\')">+ 防</button>';
+    html += '<button class="sm" onclick="addNestedStep(\'' + p + '\',\'buff\')">+ Buff</button>';
+    html += '<button class="sm" onclick="addNestedStep(\'' + p + '\',\'direct_damage\')">+ 直伤</button>';
+    html += '<button class="sm" onclick="addNestedStep(\'' + p + '\',\'heal\')">+ 回血</button>';
+    html += '<button class="sm danger" onclick="delTrigger(' + i + ')">删</button>';
+    html += '</div>';
+    html += '<div style="margin-top:6px;">' + renderStepListHtml(t.steps || [], p, 1) + '</div>';
+    html += '</div>';
+  }
+  box.innerHTML = html;
+}
+
+function resolveContainer(pathStr) {
+  const c = currentCard();
+  if (!c) return null;
+  const plan = getStarPlan(c, CUR_STAR);
+  const parts = pathStr.split('.');
+  let cur = plan;
+  for (let i = 0; i < parts.length; i++) {
+    const k = parts[i];
+    if (cur == null) return null;
+    cur = /^\d+$/.test(k) ? cur[Number(k)] : cur[k];
+  }
+  return cur;
+}
+
+function makeDefaultStep(kind) {
+  const isEnemy = kind === 'attack' || kind === 'direct_damage';
+  let base = 2;
+  if (kind === 'attack') base = 6;
+  else if (kind === 'def') base = 5;
+  else if (kind === 'heal' || kind === 'direct_damage') base = 4;
+  else if (kind === 'anima' || kind === 'spend' || kind === 'growth') base = 1;
+  else if (kind === 'repeat') base = 3;
+
+  return {
+    kind,
+    target: isEnemy ? 'enemy' : 'self',
+    amount: { base, scaleSource: 'none', scaleBuffId: 6, scaleNumerator: 1, scaleDenominator: 1, scaleCap: 0, consumeSource: false },
+    count: 1,
+    countExpr: null,
+    randomMax: 0,
+    ignoreDef: false,
+    qiShiMult: 1,
+    jianYiMult: 1,
+    buffId: kind === 'spend' ? 1 : 6,
+    spendResource: 'buff',
+    spendMode: 'exact',
+    filterName: '',
+    condition: { kind: 'lianyun', op: '>=', stat: 'hp', buffId: 6, threshold: 1, negate: false },
+    thenSteps: [],
+    elseSteps: []
+  };
+}
+
+function addStep(kind) {
+  const c = currentCard();
+  if (!c) return;
+  getStarPlan(c, CUR_STAR).onPlay.push(makeDefaultStep(kind));
+  DIRTY = true;
+  renderEditor();
+}
+
+function applyPreset(name) {
+  const c = currentCard();
+  if (!c) return;
+  const plan = getStarPlan(c, CUR_STAR);
+  if (name === 'tipo_atk') {
+    const s = makeDefaultStep('attack');
+    s.amount = { base: 6, scaleSource: 'self_tipo', scaleBuffId: 6, scaleNumerator: 1, scaleDenominator: 2, scaleCap: 0, consumeSource: false };
+    plan.onPlay.push(s);
+    showToast('已添加：体魄加成攻击（可调整基础值与倍率）');
+  } else if (name === 'tipo_def') {
+    const s1 = makeDefaultStep('tipo');
+    s1.amount.base = 2;
+    const s2 = makeDefaultStep('def');
+    s2.amount = { base: 0, scaleSource: 'self_tipo', scaleBuffId: 6, scaleNumerator: 1, scaleDenominator: 4, scaleCap: 0, consumeSource: false };
+    plan.onPlay.push(s1, s2);
+    showToast('已添加：体魄+2，每有4体魄加1防');
+  } else if (name === 'spend_gua') {
+    const sp = makeDefaultStep('spend');
+    sp.spendResource = 'buff';
+    sp.buffId = 1; // 卦象
+    sp.spendMode = 'exact';
+    sp.amount.base = 1;
+    const bonus = makeDefaultStep('attack');
+    bonus.amount.base = 8;
+    sp.thenSteps.push(bonus);
+    plan.onPlay.push(sp);
+    showToast('已添加：消耗1层卦象 → 8攻');
+  } else if (name === 'spend_all_gua') {
+    const sp = makeDefaultStep('spend');
+    sp.spendResource = 'buff';
+    sp.buffId = 1; // 卦象
+    sp.spendMode = 'upto';
+    sp.amount.base = 0; // 全部
+    const bonus = makeDefaultStep('attack');
+    bonus.amount = { base: 0, scaleSource: 'last_delta', scaleBuffId: 1, scaleNumerator: 5, scaleDenominator: 1, scaleCap: 0, consumeSource: false };
+    sp.thenSteps.push(bonus);
+    plan.onPlay.push(sp);
+    showToast('已添加：消耗全部卦象，每消耗1层造成5攻');
+  } else if (name === 'repeat_rng') {
+    const rep = makeDefaultStep('repeat');
+    rep.amount.base = 5;
+    const cond = makeDefaultStep('if');
+    cond.condition = { kind: 'gua_chance', op: '>=', stat: 'hp', buffId: 1, threshold: 30, negate: false };
+    const atk = makeDefaultStep('attack');
+    atk.amount.base = 10;
+    cond.thenSteps.push(atk);
+    rep.thenSteps.push(cond);
+    plan.onPlay.push(rep);
+    showToast('已添加：重复5次（30%概率10攻，卦象必中）');
+  } else if (name === 'tiger_halve') {
+    const h = makeDefaultStep('halve_debuffs');
+    const atk = makeDefaultStep('attack');
+    atk.amount = { base: 8, scaleSource: 'last_delta', scaleBuffId: 6, scaleNumerator: 2, scaleDenominator: 1, scaleCap: 0, consumeSource: false };
+    atk.qiShiMult = 2;
+    plan.onPlay.push(h, atk);
+    showToast('已添加：负面减半 + 8攻（每减1层+2攻，2倍气势）');
+  } else if (name === 'maxhp_diff_enchant') {
+    const defStep = makeDefaultStep('def');
+    defStep.amount = { base: 0, scaleSource: 'max_hp_diff', scaleBuffId: 6, scaleNumerator: 1, scaleDenominator: 4, scaleCap: 0, consumeSource: false };
+    const enc = makeDefaultStep('enchant_next');
+    enc.filterName = '崩拳';
+    enc.count = 1;
+    enc.thenSteps.push(JSON.parse(JSON.stringify(defStep)));
+    plan.onPlay.push(defStep, enc);
+    showToast('已添加：双方生命上限每差4点加1防，下一张「崩拳」附加此效果');
+  } else if (name === 'kunwu_mod') {
+    const tp = makeDefaultStep('tipo');
+    tp.amount.base = 1;
+    plan.onPlay.push(tp);
+    plan.modifiers.push({ targetKind: 'tipo', buffId: 16, bonus: 1, maxTriggers: 0 });
+    plan.modifiers.push({ targetKind: 'buff', buffId: 16, bonus: 1, maxTriggers: 0 });
+    showToast('已添加：体魄+1，持续每次加体魄与气势额外+1');
+  }
+  DIRTY = true;
+  renderEditor();
+}
+
+function copyFallbackIntoCurrentStar() {
+  const c = currentCard();
+  if (!c) return;
+  const fbStar = findFallbackStar(c, CUR_STAR);
+  if (fbStar <= 0) return;
+  const src = getStarPlan(c, fbStar);
+  const key = CUR_STAR === 3 ? 'lv3' : (CUR_STAR === 2 ? 'lv2' : 'lv1');
+  c.gameplayEffects[key] = JSON.parse(JSON.stringify(src));
+  DIRTY = true;
+  renderEditor();
+  showToast('已复制 ' + fbStar + ' 级积木到 ' + CUR_STAR + ' 级，可按需调整数值');
+}
+
+function addNestedStep(listPath, kind) {
+  const arr = resolveContainer(listPath);
+  if (!Array.isArray(arr)) return;
+  arr.push(makeDefaultStep(kind));
+  DIRTY = true;
+  renderEditor();
+}
+
+function delStep(listPath, idx) {
+  const arr = resolveContainer(listPath);
+  if (!Array.isArray(arr)) return;
+  arr.splice(idx, 1);
+  DIRTY = true;
+  renderEditor();
+}
+
+function moveStep(listPath, idx, delta) {
+  const arr = resolveContainer(listPath);
+  if (!Array.isArray(arr)) return;
+  const ni = idx + delta;
+  if (ni < 0 || ni >= arr.length) return;
+  const tmp = arr[idx];
+  arr[idx] = arr[ni];
+  arr[ni] = tmp;
+  DIRTY = true;
+  renderEditor();
+}
+
+function setStepField(stepPath, field, value) {
+  const s = resolveContainer(stepPath);
+  if (!s) return;
+  s[field] = value;
+  if (field === 'kind') {
+    if (value === 'attack' || value === 'direct_damage') s.target = 'enemy';
+    else if (value === 'def' || value === 'heal' || value === 'anima' || value === 'tipo' || value === 'max_tipo' || value === 'halve_debuffs') s.target = 'self';
+    if (value === 'spend') {
+      s.spendResource = s.spendResource || 'buff';
+      s.spendMode = s.spendMode || 'exact';
+      s.buffId = 1;
+      if (s.amount) s.amount.base = 1;
+    } else if (value === 'repeat' && s.amount && s.amount.base < 1) {
+      s.amount.base = 3;
+    }
+  }
+  DIRTY = true;
+  renderEditor();
+}
+
+function toggleDynCount(stepPath, enabled) {
+  const s = resolveContainer(stepPath);
+  if (!s) return;
+  if (enabled) {
+    s.countExpr = {
+      base: s.count || 1,
+      scaleSource: 'self_tipo',
+      scaleBuffId: 6,
+      scaleNumerator: 1,
+      scaleDenominator: 10,
+      scaleCap: 0,
+      consumeSource: false
+    };
+  } else {
+    if (s.countExpr && s.countExpr.base > 0) s.count = s.countExpr.base;
+    s.countExpr = null;
+  }
+  DIRTY = true;
+  renderEditor();
+}
+
+function setAmtField(stepPath, field, value) {
+  const s = resolveContainer(stepPath);
+  if (!s) return;
+  if (!s.amount) s.amount = { base: 0, scaleSource: 'none', scaleBuffId: 6, scaleNumerator: 1, scaleDenominator: 1, scaleCap: 0, consumeSource: false };
+  s.amount[field] = value;
+  DIRTY = true;
+  renderEditor();
+}
+
+function setCountExprField(stepPath, field, value) {
+  const s = resolveContainer(stepPath);
+  if (!s) return;
+  if (!s.countExpr) s.countExpr = { base: s.count || 1, scaleSource: 'self_tipo', scaleBuffId: 6, scaleNumerator: 1, scaleDenominator: 10, scaleCap: 0, consumeSource: false };
+  s.countExpr[field] = value;
+  if (field === 'scaleSource' && value === 'none') {
+    s.count = s.countExpr.base || 1;
+    s.countExpr = null;
+  }
+  DIRTY = true;
+  renderEditor();
+}
+
+function setCondField(stepPath, field, value) {
+  const s = resolveContainer(stepPath);
+  if (!s) return;
+  if (!s.condition) s.condition = { kind: 'lianyun', op: '>=', stat: 'hp', buffId: 6, threshold: 1, negate: false };
+  s.condition[field] = value;
+  DIRTY = true;
+  renderEditor();
+}
+
+function addModifier(targetKind, buffId, bonus) {
+  const c = currentCard();
+  if (!c) return;
+  getStarPlan(c, CUR_STAR).modifiers.push({ targetKind: targetKind || 'tipo', buffId: buffId || 16, bonus: bonus || 1, maxTriggers: 0 });
+  DIRTY = true;
+  renderEditor();
+}
+
+function delModifier(idx) {
+  const c = currentCard();
+  if (!c) return;
+  getStarPlan(c, CUR_STAR).modifiers.splice(idx, 1);
+  DIRTY = true;
+  renderEditor();
+}
+
+function setModField(idx, field, value) {
+  const c = currentCard();
+  if (!c) return;
+  const m = getStarPlan(c, CUR_STAR).modifiers[idx];
+  if (!m) return;
+  m[field] = value;
+  DIRTY = true;
+  renderEditor();
+}
+
+function addTrigger() {
+  const c = currentCard();
+  if (!c) return;
+  getStarPlan(c, CUR_STAR).triggers.push({ timing: 'turn_start', maxTriggers: 0, steps: [makeDefaultStep('def')] });
+  DIRTY = true;
+  renderEditor();
+}
+
+function delTrigger(idx) {
+  const c = currentCard();
+  if (!c) return;
+  getStarPlan(c, CUR_STAR).triggers.splice(idx, 1);
+  DIRTY = true;
+  renderEditor();
+}
+
+function setTrigField(idx, field, value) {
+  const c = currentCard();
+  if (!c) return;
+  const t = getStarPlan(c, CUR_STAR).triggers[idx];
+  if (!t) return;
+  t[field] = value;
+  DIRTY = true;
+}
+
+// ── 卡面描述富文本快捷操作（对齐 CardDiy：支持选中文字一键 [加粗] 与 Ctrl+B） ──
+
+function ensureManualDescEditable() {
+  const c = currentCard();
+  if (!c) return false;
+  if (c.gameplayEffects && c.gameplayEffects.autoGenerateDesc) {
+    c.gameplayEffects.autoGenerateDesc = false;
+    document.getElementById('chkAutoDesc').checked = false;
+    document.getElementById('starDescEditor').readOnly = false;
+    showToast('已切换为手动编辑卡面描述');
+  }
+  return true;
+}
+
+function insertDescSnippet(text) {
+  if (!ensureManualDescEditable()) return;
+  const ta = document.getElementById('starDescEditor');
+  const start = ta.selectionStart || 0;
+  const end = ta.selectionEnd || 0;
+  ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = start + text.length;
+  onStarDescInput();
+}
+
+function wrapOrInsertBold() {
+  if (!ensureManualDescEditable()) return;
+  const ta = document.getElementById('starDescEditor');
+  const start = ta.selectionStart || 0;
+  const end = ta.selectionEnd || 0;
+  if (end > start) {
+    const selected = ta.value.slice(start, end);
+    // 若已由 [ ] 包裹则智能取消包裹，否则包上 [文字]
+    let nextText;
+    if (selected.length >= 2 && selected.startsWith('[') && selected.endsWith(']')) {
+      nextText = selected.slice(1, -1);
+    } else {
+      nextText = '[' + selected + ']';
+    }
+    ta.value = ta.value.slice(0, start) + nextText + ta.value.slice(end);
+    ta.focus();
+    ta.selectionStart = start;
+    ta.selectionEnd = start + nextText.length;
+  } else {
+    const placeholder = '[加粗词]';
+    ta.value = ta.value.slice(0, start) + placeholder + ta.value.slice(end);
+    ta.focus();
+    ta.selectionStart = start + 1;
+    ta.selectionEnd = start + placeholder.length - 1;
+  }
+  onStarDescInput();
+}
+
+function onStarDescKeydown(e) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+    e.preventDefault();
+    wrapOrInsertBold();
+  }
+}
+
+function normalizeCustomHex(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  if (s[0] !== '#') s = '#' + s;
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+  }
+  if (/^#[0-9a-fA-F]{4}$/.test(s)) {
+    return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3] + s[4] + s[4]).toUpperCase();
+  }
+  if (/^#[0-9a-fA-F]{6}$/.test(s) || /^#[0-9a-fA-F]{8}$/.test(s)) {
+    return s.toUpperCase();
+  }
+  return '';
+}
+
+function syncColorSwatchActive(hex) {
+  const norm = (hex || '').toUpperCase();
+  document.querySelectorAll('#colorSwatches .swatch-btn').forEach(btn => {
+    btn.classList.toggle('active', (btn.dataset.hex || '').toUpperCase() === norm);
+  });
+}
+
+function selectCustomColor(hex) {
+  const norm = normalizeCustomHex(hex) || '#9D1022';
+  const picker = document.getElementById('customColorPicker');
+  const hexInput = document.getElementById('customColorHex');
+  if (picker) picker.value = norm.slice(0, 7);
+  if (hexInput) hexInput.value = norm;
+  syncColorSwatchActive(norm);
+}
+
+function onCustomColorPick(val) {
+  const norm = normalizeCustomHex(val) || '#9D1022';
+  const hexInput = document.getElementById('customColorHex');
+  if (hexInput) hexInput.value = norm;
+  syncColorSwatchActive(norm);
+}
+
+function onCustomColorHexInput(val) {
+  const norm = normalizeCustomHex(val);
+  if (norm) {
+    const picker = document.getElementById('customColorPicker');
+    if (picker) picker.value = norm.slice(0, 7);
+    syncColorSwatchActive(norm);
+  }
+}
+
+function wrapOrInsertCustomColor(asBoldKeyword) {
+  if (!ensureManualDescEditable()) return;
+  const hexInput = document.getElementById('customColorHex');
+  const picker = document.getElementById('customColorPicker');
+  const hex = normalizeCustomHex(hexInput ? hexInput.value : '')
+    || normalizeCustomHex(picker ? picker.value : '')
+    || '#9D1022';
+  if (hexInput) hexInput.value = hex;
+  if (picker) picker.value = hex.slice(0, 7);
+  syncColorSwatchActive(hex);
+
+  const open = asBoldKeyword ? '[' : '{';
+  const close = asBoldKeyword ? ']' : '}';
+  const prefix = open + hex + ':';
+  const ta = document.getElementById('starDescEditor');
+  const start = ta.selectionStart || 0;
+  const end = ta.selectionEnd || 0;
+  const selected = ta.value.slice(start, end);
+  if (selected.length > 0) {
+    const wrapped = prefix + selected + close;
+    ta.value = ta.value.slice(0, start) + wrapped + ta.value.slice(end);
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = start + wrapped.length;
+  } else {
+    const sample = asBoldKeyword ? '自定义词条' : '自定义彩字';
+    const snippet = prefix + sample + close;
+    ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(end);
+    ta.focus();
+    ta.selectionStart = start + prefix.length;
+    ta.selectionEnd = start + prefix.length + sample.length;
+  }
+  onStarDescInput();
+}
+
+function onAutoColorToggle() {
+  const c = currentCard();
+  if (!c) return;
+  c.autoColorNumbers = document.getElementById('chkAutoColorNum').checked;
+  DIRTY = true;
+  schedulePreview(120);
+}
+
+function onFieldChange() {
+  const c = currentCard();
+  if (!c) return;
+  c.enabledInArena = document.getElementById('chkEnabled').checked;
+  DIRTY = true;
+  renderLibrary();
+}
+
+function onAutoDescToggle() {
+  const c = currentCard();
+  if (!c) return;
+  c.gameplayEffects.autoGenerateDesc = document.getElementById('chkAutoDesc').checked;
+  DIRTY = true;
+  renderEditor();
+}
+
+function onEffCostChange() {
+  const c = currentCard();
+  if (!c) return;
+  const a = Number(document.getElementById('effAnimaCost').value) || 0;
+  const h = Number(document.getElementById('effHpCost').value) || 0;
+  if (CUR_STAR === 2) { c.animaCostLv2 = a; c.hpCostLv2 = h; }
+  else if (CUR_STAR === 3) { c.animaCostLv3 = a; c.hpCostLv3 = h; }
+  else { c.animaCost = a; c.hpCost = h; }
+  DIRTY = true;
+}
+
+function onEffCardTypeChange() {
+  const c = currentCard();
+  if (!c) return;
+  c.cardType = document.getElementById('effCardType').value;
+  DIRTY = true;
+  renderLibrary();
+}
+
+function onEffActionAgainChange() {
+  const c = currentCard();
+  if (!c) return;
+  c.actionAgain = document.getElementById('effActionAgain').checked;
+  DIRTY = true;
+}
+
+function onStarDescInput() {
+  const c = currentCard();
+  if (!c || (c.gameplayEffects && c.gameplayEffects.autoGenerateDesc)) return;
+  const key = CUR_STAR === 3 ? 'descLv3' : (CUR_STAR === 2 ? 'descLv2' : 'descLv1');
+  c[key] = document.getElementById('starDescEditor').value;
+  DIRTY = true;
+  schedulePreview(240);
+}
+
+function onVisualChange() {
+  const c = currentCard();
+  if (!c) return;
+  c.name = document.getElementById('visName').value;
+  c.realm = document.getElementById('visRealm').value;
+  c.sect = document.getElementById('visSect').value;
+  c.career = document.getElementById('visCareer').value;
+  c.subcategory = document.getElementById('visSubcat').value;
+  c.skinQuality = document.getElementById('visQuality').value;
+  c.author = document.getElementById('visAuthor').value;
+  c.notes = document.getElementById('visNotes').value;
+  c.artImagePath = document.getElementById('visArtImage').value;
+  c.artCardId = Number(document.getElementById('visArtCardId').value) || 0;
+  DIRTY = true;
+  renderLibrary();
+}
+
+function onTransformInput() {
+  const c = currentCard();
+  if (!c) return;
+  c.artScale = Number(document.getElementById('visScale').value) || 1;
+  c.artOffsetX = Number(document.getElementById('visOffX').value) || 0;
+  c.artOffsetY = Number(document.getElementById('visOffY').value) || 0;
+  document.getElementById('lblScale').textContent = c.artScale.toFixed(2);
+  document.getElementById('lblOffX').textContent = Math.round(c.artOffsetX);
+  document.getElementById('lblOffY').textContent = Math.round(c.artOffsetY);
+  DIRTY = true;
+  schedulePreview(220);
+}
+
+function clearCustomArt() {
+  const c = currentCard();
+  if (!c) return;
+  c.artImagePath = '';
+  c.artScale = 1; c.artOffsetX = 0; c.artOffsetY = 0;
+  DIRTY = true;
+  renderEditor();
+  schedulePreview(80);
+}
+
+async function selectCard(idx) {
+  if (DIRTY) await saveCard(false);
+  const data = await api('/api/card/select', { index: idx });
+  if (data.ok) applyServerState(data, true);
+}
+
+async function createCard() {
+  const data = await api('/api/card/create', {});
+  if (data.ok) applyServerState(data, true);
+}
+
+async function duplicateCard() {
+  const data = await api('/api/card/duplicate', {});
+  if (data.ok) applyServerState(data, true);
+}
+
+async function deleteCard() {
+  if (!confirm('确认删除当前选中的自定义卡牌？')) return;
+  const data = await api('/api/card/delete', {});
+  if (data.ok) applyServerState(data, true);
+}
+
+async function saveCard(toastAndPreview) {
+  const c = currentCard();
+  if (!c) return false;
+  c.starLevel = CUR_STAR;
+  const data = await api('/api/card/update', c);
+  if (data.ok) {
+    applyServerState(data, !!toastAndPreview);
+    if (toastAndPreview) showToast('✅ 已保存并热刷新到练习场');
+    return true;
+  }
+  return false;
+}
+
+async function copyCurrentStarToAll() {
+  if (DIRTY) await saveCard(false);
+  const data = await api('/api/card/copy-star', { sourceStar: CUR_STAR });
+  if (data.ok) {
+    applyServerState(data, true);
+    showToast('已将 ' + CUR_STAR + ' 级效果同步到全部三档');
+  }
+}
+
+function schedulePreview(delayMs) {
+  clearTimeout(PREVIEW_TIMER);
+  PREVIEW_TIMER = setTimeout(requestPreview, delayMs || 150);
+}
+
+async function requestPreview() {
+  const c = currentCard();
+  if (!c) return;
+  const trio = document.getElementById('chkTrio').checked;
+  const data = await api('/api/preview', { star: CUR_STAR, trio, scale: trio ? 1.2 : 1.4, card: c });
+  if (data.ok && data.pngBase64) {
+    document.getElementById('previewStage').innerHTML = '<img src="data:image/png;base64,' + data.pngBase64 + '" />';
+    document.getElementById('previewWarn').textContent = data.warning || '';
+  }
+}
+
+async function dealCurrent(star) {
+  await api('/api/arena/deal', { star });
+}
+
+async function saveAndDeal(star) {
+  await saveCard(false);
+  await dealCurrent(star);
+}
+
+async function openArenaGallery() {
+  if (DIRTY) await saveCard(false);
+  await api('/api/arena/gallery', {});
+}
+
+async function hotRefreshArena() {
+  if (DIRTY) await saveCard(false);
+  await api('/api/arena/refresh', {});
+}
+
+async function syncCardDiyLive() {
+  if (DIRTY) await saveCard(false);
+  const data = await api('/api/carddiy/sync-live', {});
+  if (data.ok) applyServerState(data, true);
+}
+
+async function importLatestCardDiy() {
+  const data = await api('/api/carddiy/import-latest', {});
+  if (data.ok) applyServerState(data, true);
+}
+
+async function exportToCardDiyFolder(scope) {
+  if (DIRTY) await saveCard(false);
+  await api('/api/carddiy/export-folder', { scope });
+}
+
+async function openCardDiyFolder(kind) {
+  await api('/api/carddiy/open-folder', { kind });
+}
+
+async function searchOfficial() {
+  const q = document.getElementById('officialSearch').value || '';
+  const data = await api('/api/official-cards?q=' + encodeURIComponent(q));
+  if (!data.ok) return;
+  const list = data.items || [];
+  let html = '';
+  for (const it of list) {
+    html += '<div class="official-row" onclick="pickOfficialArt(' + it.baseId + ')">'
+      + '<span><b>' + esc(it.name) + '</b> <span class="muted">(' + esc(it.sect) + ' · ' + esc(it.realm) + ')</span></span>'
+      + '<span class="muted">ID ' + it.baseId + '</span></div>';
+  }
+  if (!html) html = '<div class="muted" style="padding:8px;">没有匹配的原版卡牌</div>';
+  document.getElementById('officialList').innerHTML = html;
+}
+
+function pickOfficialArt(baseId) {
+  const c = currentCard();
+  if (!c) return;
+  c.artCardId = baseId;
+  c.artImagePath = '';
+  DIRTY = true;
+  renderEditor();
+  schedulePreview(80);
+  showToast('已套用原版立绘 ID ' + baseId);
+}
+
+async function onUploadImageFile(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const pngBase64 = await convertImageFileToPngBase64(file);
+    const data = await api('/api/upload-image', { fileName: file.name, base64: pngBase64 });
+    if (data.ok) applyServerState(data, true);
+  } catch (e) {
+    showToast('⚠️ 图片转换失败：' + e.message);
+  }
+}
+
+function convertImageFileToPngBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('无法读取图片'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('图片解码失败'));
+      img.onload = () => {
+        const maxDim = 1024;
+        let w = img.naturalWidth, h = img.naturalHeight;
+        if (w > maxDim || h > maxDim) {
+          const r = Math.min(maxDim / w, maxDim / h);
+          w = Math.max(1, Math.round(w * r));
+          h = Math.max(1, Math.round(h * r));
+        }
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(img, 0, 0, w, h);
+        const dataUrl = cv.toDataURL('image/png');
+        resolve(dataUrl.split(',')[1]);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// JSON 弹窗
+function openJsonModal() {
+  document.getElementById('jsonModal').classList.add('open');
+  loadExportJson('selected');
+}
+function closeJsonModal() {
+  document.getElementById('jsonModal').classList.remove('open');
+}
+async function loadExportJson(scope) {
+  if (DIRTY) await saveCard(false);
+  const data = await api('/api/export-json?scope=' + encodeURIComponent(scope));
+  if (data.ok) document.getElementById('jsonText').value = data.json || '';
+}
+async function copyJsonBox() {
+  const txt = document.getElementById('jsonText').value;
+  if (!txt) return;
+  try { await navigator.clipboard.writeText(txt); showToast('已复制到剪贴板'); }
+  catch (e) { document.getElementById('jsonText').select(); document.execCommand('copy'); showToast('已复制'); }
+}
+function downloadJsonBox() {
+  const txt = document.getElementById('jsonText').value;
+  if (!txt) return;
+  const c = currentCard();
+  const fname = ((c && c.name) ? c.name : 'arena_custom_cards') + '.json';
+  const blob = new Blob([txt], { type: 'application/json;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = fname;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+function onLoadJsonFile(input) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { document.getElementById('jsonText').value = r.result || ''; showToast('已载入文件：' + f.name); };
+  r.readAsText(f, 'utf-8');
+}
+async function doImportJson(replace) {
+  const txt = document.getElementById('jsonText').value;
+  if (!txt.trim()) { showToast('⚠️ JSON 内容为空'); return; }
+  const data = await api('/api/import-json', { json: txt, replace });
+  if (data.ok) {
+    applyServerState(data, true);
+    closeJsonModal();
+  }
+}
+
+// 中文输入法保护 + Ctrl+S 快捷键
+const nameInputEl = document.getElementById('visName');
+nameInputEl.addEventListener('compositionstart', () => { IME_COMPOSING = true; });
+nameInputEl.addEventListener('compositionend', () => { IME_COMPOSING = false; onVisualChange(); });
+nameInputEl.addEventListener('input', () => { if (!IME_COMPOSING) onVisualChange(); });
+
+window.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    saveCard(true);
+  }
+});
+
+// 定期轻量刷新练习场连接状态（不覆盖未保存编辑）
+setInterval(async () => {
+  if (DIRTY) return;
+  try {
+    const resp = await fetch('/api/state', { headers: { 'X-ArenaDiy-Token': TOKEN } });
+    const data = await resp.json();
+    if (data.ok) {
+      STATE.arena = data.arena || {};
+      STATE.cardDiy = data.cardDiy || {};
+      renderStatusPills();
+    }
+  } catch (e) {}
+}, 3000);
+
+loadState(true);
+</script>
+</body>
+</html>

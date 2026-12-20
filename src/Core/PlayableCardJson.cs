@@ -1,0 +1,681 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using CardDiy.Core;
+
+namespace ArenaCardDiy.Core
+{
+    public sealed class PlayableJsonImportResult
+    {
+        public bool Ok;
+        public string Error;
+        public readonly List<PlayableCard> Cards = new List<PlayableCard>();
+
+        public static PlayableJsonImportResult Fail(string error)
+        {
+            var r = new PlayableJsonImportResult();
+            r.Ok = false;
+            r.Error = error;
+            return r;
+        }
+    }
+
+    /// <summary>
+    /// 与前置 CardDiy v4 JSON 完全双向兼容的编解码器：
+    ///   - 导出时在顶层输出全部 CardDiy v4 字段 + 扩展字段（runtimeBaseId / enabledInArena / sourceCardDiyId / gameplayEffects），
+    ///     CardDiy 导入时自动忽略扩展字段，零破坏；
+    ///   - 导入时兼容单卡对象、{"cards":[...]} 卡包与裸数组 [...]，兼容 effectVersion v1/v2 与纯 CardDiy JSON。
+    /// </summary>
+    public static class PlayableCardJson
+    {
+        public static string SerializeCard(PlayableCard card, bool pretty)
+        {
+            if (card == null) return "{}";
+            card.Normalize();
+            var sb = new StringBuilder(1024);
+            WritePlayableCard(sb, card, pretty, 0);
+            return sb.ToString();
+        }
+
+        public static string SerializePack(IList<PlayableCard> cards, bool pretty)
+        {
+            var sb = new StringBuilder(1024);
+            sb.Append("{");
+            if (pretty) sb.Append("\n  ");
+            sb.Append("\"schemaVersion\":");
+            if (pretty) sb.Append(" ");
+            sb.Append(DiyCard.CurrentSchemaVersion.ToString(CultureInfo.InvariantCulture));
+            sb.Append(",");
+            if (pretty) sb.Append("\n  ");
+            sb.Append("\"arenaCardDiyVersion\":");
+            if (pretty) sb.Append(" ");
+            sb.Append(CardGameplayEffects.CurrentEffectVersion.ToString(CultureInfo.InvariantCulture));
+            sb.Append(",");
+            if (pretty) sb.Append("\n  ");
+            sb.Append("\"cards\":");
+            if (pretty) sb.Append(" ");
+            sb.Append("[");
+            if (cards != null && cards.Count > 0)
+            {
+                for (int i = 0; i < cards.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    if (pretty) sb.Append("\n    ");
+                    WritePlayableCard(sb, cards[i], pretty, pretty ? 4 : 0);
+                }
+                if (pretty) sb.Append("\n  ");
+            }
+            sb.Append("]");
+            if (pretty) sb.Append("\n");
+            sb.Append("}");
+            return sb.ToString();
+        }
+
+        public static PlayableJsonImportResult Deserialize(string json)
+        {
+            if (string.IsNullOrEmpty(json) || json.Trim().Length == 0)
+                return PlayableJsonImportResult.Fail("JSON 内容为空");
+
+            string trimmed = json.Trim();
+            string toParse = trimmed.StartsWith("[", StringComparison.Ordinal)
+                ? ("{\"cards\":" + trimmed + "}")
+                : trimmed;
+
+            Dictionary<string, object> rootObj;
+            string parseErr;
+            if (!DiyCardJson.TryParseJsonObject(toParse, out rootObj, out parseErr))
+                return PlayableJsonImportResult.Fail("JSON 语法错误：" + parseErr);
+
+            var res = new PlayableJsonImportResult();
+            object cardsVal;
+            if (rootObj.TryGetValue("cards", out cardsVal))
+            {
+                var arr = cardsVal as List<object>;
+                if (arr == null) return PlayableJsonImportResult.Fail("字段 cards 必须是数组");
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    var itemObj = arr[i] as Dictionary<string, object>;
+                    if (itemObj == null)
+                        return PlayableJsonImportResult.Fail("cards 第 " + (i + 1).ToString(CultureInfo.InvariantCulture) + " 项不是对象");
+                    res.Cards.Add(ReadPlayableCard(itemObj));
+                }
+                if (res.Cards.Count == 0) return PlayableJsonImportResult.Fail("cards 数组为空");
+                res.Ok = true;
+                return res;
+            }
+
+            res.Cards.Add(ReadPlayableCard(rootObj));
+            res.Ok = true;
+            return res;
+        }
+
+        public static PlayableCard ReadPlayableCard(Dictionary<string, object> obj)
+        {
+            var card = new PlayableCard();
+            card.Visual = DiyCardJson.ReadCardFromObject(obj);
+            card.RuntimeBaseId = GetInt(obj, "runtimeBaseId", 0);
+            card.EnabledInArena = GetBool(obj, "enabledInArena", true);
+            card.SourceCardDiyId = GetString(obj, "sourceCardDiyId", "");
+
+            object effObj;
+            if (obj.TryGetValue("gameplayEffects", out effObj) && effObj is Dictionary<string, object>)
+            {
+                card.Effects = ReadGameplayEffects((Dictionary<string, object>)effObj);
+            }
+            else
+            {
+                card.Effects = new CardGameplayEffects();
+                card.Effects.AutoGenerateDesc = false;
+            }
+
+            card.Normalize();
+            return card;
+        }
+
+        public static CardGameplayEffects ReadGameplayEffects(Dictionary<string, object> obj)
+        {
+            var g = new CardGameplayEffects();
+            g.EffectVersion = GetInt(obj, "effectVersion", CardGameplayEffects.CurrentEffectVersion);
+            g.AutoGenerateDesc = GetBool(obj, "autoGenerateDesc", false);
+
+            object lv1Obj;
+            if (obj.TryGetValue("lv1", out lv1Obj) && lv1Obj is Dictionary<string, object>)
+                g.Lv1 = ReadStarPlan((Dictionary<string, object>)lv1Obj);
+            object lv2Obj;
+            if (obj.TryGetValue("lv2", out lv2Obj) && lv2Obj is Dictionary<string, object>)
+                g.Lv2 = ReadStarPlan((Dictionary<string, object>)lv2Obj);
+            object lv3Obj;
+            if (obj.TryGetValue("lv3", out lv3Obj) && lv3Obj is Dictionary<string, object>)
+                g.Lv3 = ReadStarPlan((Dictionary<string, object>)lv3Obj);
+
+            g.Normalize();
+            return g;
+        }
+
+        static StarEffectPlan ReadStarPlan(Dictionary<string, object> obj)
+        {
+            var plan = new StarEffectPlan();
+            object onPlayObj;
+            if (obj.TryGetValue("onPlay", out onPlayObj) && onPlayObj is List<object>)
+            {
+                ReadStepList((List<object>)onPlayObj, plan.OnPlay, 0);
+            }
+            object trigObj;
+            if (obj.TryGetValue("triggers", out trigObj) && trigObj is List<object>)
+            {
+                var arr = (List<object>)trigObj;
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    var d = arr[i] as Dictionary<string, object>;
+                    if (d != null) plan.Triggers.Add(ReadTrigger(d));
+                }
+            }
+            object modObj;
+            if (obj.TryGetValue("modifiers", out modObj) && modObj is List<object>)
+            {
+                var arr = (List<object>)modObj;
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    var d = arr[i] as Dictionary<string, object>;
+                    if (d != null) plan.Modifiers.Add(ReadModifier(d));
+                }
+            }
+            return plan;
+        }
+
+        static TriggerHook ReadTrigger(Dictionary<string, object> obj)
+        {
+            var h = new TriggerHook();
+            h.Timing = GetString(obj, "timing", EffectCatalog.TrigTurnStart);
+            h.MaxTriggers = GetInt(obj, "maxTriggers", 0);
+            object stepsObj;
+            if (obj.TryGetValue("steps", out stepsObj) && stepsObj is List<object>)
+            {
+                ReadStepList((List<object>)stepsObj, h.Steps, 0);
+            }
+            return h;
+        }
+
+        static StatModifierHook ReadModifier(Dictionary<string, object> obj)
+        {
+            var m = new StatModifierHook();
+            m.TargetKind = GetString(obj, "targetKind", EffectCatalog.ModTiPo);
+            m.BuffId = GetInt(obj, "buffId", EffectCatalog.BuffQiShi);
+            m.Bonus = GetInt(obj, "bonus", 1);
+            m.MaxTriggers = GetInt(obj, "maxTriggers", 0);
+            return m;
+        }
+
+        static void ReadStepList(List<object> arr, List<EffectStep> target, int depth)
+        {
+            if (arr == null || depth > EffectStep.MaxNestingDepth) return;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var d = arr[i] as Dictionary<string, object>;
+                if (d != null) target.Add(ReadStep(d, depth));
+            }
+        }
+
+        static EffectStep ReadStep(Dictionary<string, object> obj, int depth)
+        {
+            var s = new EffectStep();
+            s.Kind = GetString(obj, "kind", EffectCatalog.ActAttack);
+            s.Target = GetString(obj, "target", EffectCatalog.TargetEnemy);
+            s.Count = GetInt(obj, "count", 1);
+            s.RandomMax = GetInt(obj, "randomMax", 0);
+            s.IgnoreDef = GetBool(obj, "ignoreDef", false);
+            s.QiShiMult = GetInt(obj, "qiShiMult", 1);
+            s.JianYiMult = GetInt(obj, "jianYiMult", 1);
+            s.BuffId = GetInt(obj, "buffId", EffectCatalog.BuffJianYi);
+            s.SpendResource = GetString(obj, "spendResource", EffectCatalog.ResBuff);
+            s.SpendMode = GetString(obj, "spendMode", EffectCatalog.SpendExact);
+            s.FilterName = GetString(obj, "filterName", "");
+
+            object amtObj;
+            if (obj.TryGetValue("amount", out amtObj))
+            {
+                if (amtObj is Dictionary<string, object>)
+                {
+                    s.Amount = ReadValueExpr((Dictionary<string, object>)amtObj);
+                }
+                else
+                {
+                    s.Amount = ValueExpr.Fixed(GetInt(obj, "amount", 0));
+                }
+            }
+            else
+            {
+                s.Amount = ValueExpr.Fixed(0);
+            }
+
+            object countExprObj;
+            if (obj.TryGetValue("countExpr", out countExprObj) && countExprObj is Dictionary<string, object>)
+            {
+                s.CountExpr = ReadValueExpr((Dictionary<string, object>)countExprObj);
+            }
+
+            object condObj;
+            if (obj.TryGetValue("condition", out condObj) && condObj is Dictionary<string, object>)
+            {
+                s.Condition = ReadCondition((Dictionary<string, object>)condObj);
+            }
+
+            if (depth < EffectStep.MaxNestingDepth)
+            {
+                object thenObj;
+                if (obj.TryGetValue("thenSteps", out thenObj) && thenObj is List<object>)
+                    ReadStepList((List<object>)thenObj, s.ThenSteps, depth + 1);
+                object elseObj;
+                if (obj.TryGetValue("elseSteps", out elseObj) && elseObj is List<object>)
+                    ReadStepList((List<object>)elseObj, s.ElseSteps, depth + 1);
+            }
+
+            return s;
+        }
+
+        static ValueExpr ReadValueExpr(Dictionary<string, object> obj)
+        {
+            var e = new ValueExpr();
+            e.Base = GetInt(obj, "base", 0);
+            e.ScaleSource = GetString(obj, "scaleSource", EffectCatalog.ScaleNone);
+            e.ScaleBuffId = GetInt(obj, "scaleBuffId", EffectCatalog.BuffJianYi);
+            e.ScaleNumerator = GetInt(obj, "scaleNumerator", 1);
+            e.ScaleDenominator = GetInt(obj, "scaleDenominator", 1);
+            e.ScaleCap = GetInt(obj, "scaleCap", 0);
+            e.ConsumeSource = GetBool(obj, "consumeSource", false);
+            return e;
+        }
+
+        static ConditionSpec ReadCondition(Dictionary<string, object> obj)
+        {
+            var c = new ConditionSpec();
+            c.Kind = GetString(obj, "kind", EffectCatalog.CondAlways);
+            c.Op = GetString(obj, "op", EffectCatalog.OpGe);
+            c.Stat = GetString(obj, "stat", EffectCatalog.StatHp);
+            c.BuffId = GetInt(obj, "buffId", EffectCatalog.BuffJianYi);
+            c.Threshold = GetInt(obj, "threshold", 1);
+            c.Negate = GetBool(obj, "negate", false);
+            return c;
+        }
+
+        // ── 序列化 ─────────────────────────────────────────────────────────
+
+        static void WritePlayableCard(StringBuilder sb, PlayableCard card, bool pretty, int indent)
+        {
+            card.Normalize();
+            DiyCard c = card.Visual;
+            sb.Append("{");
+            int inner = indent + 2;
+            bool first = true;
+
+            // 1. 完整输出 CardDiy v4 字段（保证 CardDiy 可直接无缝导入）
+            WriteIntField(sb, "schemaVersion", DiyCard.CurrentSchemaVersion, pretty, inner, ref first);
+            WriteStringField(sb, "id", c.Id, pretty, inner, ref first);
+            WriteStringField(sb, "name", c.Name, pretty, inner, ref first);
+            WriteStringField(sb, "realm", DiyEnumNames.RealmKey(c.Realm), pretty, inner, ref first);
+            WriteIntField(sb, "starLevel", c.StarLevel, pretty, inner, ref first);
+            WriteStringField(sb, "sect", DiyEnumNames.SectKey(c.Sect), pretty, inner, ref first);
+            WriteStringField(sb, "career", DiyEnumNames.CareerKey(c.Career), pretty, inner, ref first);
+            WriteStringField(sb, "cardType", DiyEnumNames.CardTypeKey(c.CardType), pretty, inner, ref first);
+            WriteStringField(sb, "subcategory", DiyEnumNames.SubcategoryKey(c.Subcategory), pretty, inner, ref first);
+            WriteIntField(sb, "animaCost", c.AnimaCost, pretty, inner, ref first);
+            WriteIntField(sb, "animaCostLv2", c.AnimaCostLv2, pretty, inner, ref first);
+            WriteIntField(sb, "animaCostLv3", c.AnimaCostLv3, pretty, inner, ref first);
+            WriteIntField(sb, "hpCost", c.HpCost, pretty, inner, ref first);
+            WriteIntField(sb, "hpCostLv2", c.HpCostLv2, pretty, inner, ref first);
+            WriteIntField(sb, "hpCostLv3", c.HpCostLv3, pretty, inner, ref first);
+            WriteBoolField(sb, "actionAgain", c.ActionAgain, pretty, inner, ref first);
+            WriteBoolField(sb, "autoColorNumbers", c.AutoColorNumbers, pretty, inner, ref first);
+            WriteStringField(sb, "skinQuality", DiyEnumNames.SkinQualityKey(c.SkinQuality), pretty, inner, ref first);
+            WriteIntField(sb, "skinFlashTheme", c.SkinFlashTheme, pretty, inner, ref first);
+            WriteIntField(sb, "artCardId", c.ArtCardId, pretty, inner, ref first);
+            WriteIntField(sb, "artSkinId", c.ArtSkinId, pretty, inner, ref first);
+            WriteStringField(sb, "artImagePath", c.ArtImagePath, pretty, inner, ref first);
+            WriteFloatField(sb, "artScale", c.ArtScale, pretty, inner, ref first);
+            WriteFloatField(sb, "artOffsetX", c.ArtOffsetX, pretty, inner, ref first);
+            WriteFloatField(sb, "artOffsetY", c.ArtOffsetY, pretty, inner, ref first);
+            WriteStringField(sb, "descLv1", c.DescLv1, pretty, inner, ref first);
+            WriteStringField(sb, "descLv2", c.DescLv2, pretty, inner, ref first);
+            WriteStringField(sb, "descLv3", c.DescLv3, pretty, inner, ref first);
+            WriteStringField(sb, "author", c.Author, pretty, inner, ref first);
+            WriteStringField(sb, "notes", c.Notes, pretty, inner, ref first);
+
+            // 2. 外挂练习场自定义卡牌扩展字段
+            WriteIntField(sb, "runtimeBaseId", card.RuntimeBaseId, pretty, inner, ref first);
+            WriteBoolField(sb, "enabledInArena", card.EnabledInArena, pretty, inner, ref first);
+            WriteStringField(sb, "sourceCardDiyId", card.SourceCardDiyId, pretty, inner, ref first);
+            WriteFieldPrefix(sb, "gameplayEffects", pretty, inner, ref first);
+            WriteGameplayEffects(sb, card.Effects, pretty, inner);
+
+            if (pretty)
+            {
+                sb.Append("\n");
+                AppendSpaces(sb, indent);
+            }
+            sb.Append("}");
+        }
+
+        static void WriteGameplayEffects(StringBuilder sb, CardGameplayEffects g, bool pretty, int indent)
+        {
+            if (g == null) g = new CardGameplayEffects();
+            sb.Append("{");
+            int inner = indent + 2;
+            bool first = true;
+            WriteIntField(sb, "effectVersion", CardGameplayEffects.CurrentEffectVersion, pretty, inner, ref first);
+            WriteBoolField(sb, "autoGenerateDesc", g.AutoGenerateDesc, pretty, inner, ref first);
+
+            WriteFieldPrefix(sb, "lv1", pretty, inner, ref first);
+            WriteStarPlan(sb, g.Lv1, pretty, inner);
+            WriteFieldPrefix(sb, "lv2", pretty, inner, ref first);
+            WriteStarPlan(sb, g.Lv2, pretty, inner);
+            WriteFieldPrefix(sb, "lv3", pretty, inner, ref first);
+            WriteStarPlan(sb, g.Lv3, pretty, inner);
+
+            if (pretty) { sb.Append("\n"); AppendSpaces(sb, indent); }
+            sb.Append("}");
+        }
+
+        static void WriteStarPlan(StringBuilder sb, StarEffectPlan plan, bool pretty, int indent)
+        {
+            if (plan == null) plan = new StarEffectPlan();
+            sb.Append("{");
+            int inner = indent + 2;
+            bool first = true;
+
+            WriteFieldPrefix(sb, "onPlay", pretty, inner, ref first);
+            WriteStepList(sb, plan.OnPlay, pretty, inner);
+
+            WriteFieldPrefix(sb, "triggers", pretty, inner, ref first);
+            sb.Append("[");
+            for (int i = 0; i < plan.Triggers.Count; i++)
+            {
+                if (i > 0) sb.Append(",");
+                if (pretty) { sb.Append("\n"); AppendSpaces(sb, inner + 2); }
+                WriteTrigger(sb, plan.Triggers[i], pretty, inner + 2);
+            }
+            if (pretty && plan.Triggers.Count > 0) { sb.Append("\n"); AppendSpaces(sb, inner); }
+            sb.Append("]");
+
+            if (plan.Modifiers.Count > 0)
+            {
+                WriteFieldPrefix(sb, "modifiers", pretty, inner, ref first);
+                sb.Append("[");
+                for (int i = 0; i < plan.Modifiers.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    if (pretty) { sb.Append("\n"); AppendSpaces(sb, inner + 2); }
+                    WriteModifier(sb, plan.Modifiers[i], pretty, inner + 2);
+                }
+                if (pretty) { sb.Append("\n"); AppendSpaces(sb, inner); }
+                sb.Append("]");
+            }
+
+            if (pretty) { sb.Append("\n"); AppendSpaces(sb, indent); }
+            sb.Append("}");
+        }
+
+        static void WriteTrigger(StringBuilder sb, TriggerHook hook, bool pretty, int indent)
+        {
+            sb.Append("{");
+            int inner = indent + 2;
+            bool first = true;
+            WriteStringField(sb, "timing", hook.Timing, pretty, inner, ref first);
+            WriteIntField(sb, "maxTriggers", hook.MaxTriggers, pretty, inner, ref first);
+            WriteFieldPrefix(sb, "steps", pretty, inner, ref first);
+            WriteStepList(sb, hook.Steps, pretty, inner);
+            if (pretty) { sb.Append("\n"); AppendSpaces(sb, indent); }
+            sb.Append("}");
+        }
+
+        static void WriteModifier(StringBuilder sb, StatModifierHook mod, bool pretty, int indent)
+        {
+            sb.Append("{");
+            bool first = true;
+            WriteStringField(sb, "targetKind", mod.TargetKind, false, indent, ref first);
+            if (mod.TargetKind == EffectCatalog.ModBuff)
+            {
+                WriteIntField(sb, "buffId", mod.BuffId, false, indent, ref first);
+            }
+            WriteIntField(sb, "bonus", mod.Bonus, false, indent, ref first);
+            if (mod.MaxTriggers > 0)
+            {
+                WriteIntField(sb, "maxTriggers", mod.MaxTriggers, false, indent, ref first);
+            }
+            sb.Append("}");
+        }
+
+        static void WriteStepList(StringBuilder sb, List<EffectStep> steps, bool pretty, int indent)
+        {
+            sb.Append("[");
+            if (steps != null && steps.Count > 0)
+            {
+                for (int i = 0; i < steps.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    if (pretty) { sb.Append("\n"); AppendSpaces(sb, indent + 2); }
+                    WriteStep(sb, steps[i], pretty, indent + 2);
+                }
+                if (pretty) { sb.Append("\n"); AppendSpaces(sb, indent); }
+            }
+            sb.Append("]");
+        }
+
+        static void WriteStep(StringBuilder sb, EffectStep s, bool pretty, int indent)
+        {
+            sb.Append("{");
+            int inner = indent + 2;
+            bool first = true;
+            WriteStringField(sb, "kind", s.Kind, pretty, inner, ref first);
+
+            if (s.Kind == EffectCatalog.ActIf)
+            {
+                WriteFieldPrefix(sb, "condition", pretty, inner, ref first);
+                WriteCondition(sb, s.Condition, pretty, inner);
+                WriteFieldPrefix(sb, "thenSteps", pretty, inner, ref first);
+                WriteStepList(sb, s.ThenSteps, pretty, inner);
+                if (s.ElseSteps.Count > 0)
+                {
+                    WriteFieldPrefix(sb, "elseSteps", pretty, inner, ref first);
+                    WriteStepList(sb, s.ElseSteps, pretty, inner);
+                }
+            }
+            else if (s.Kind == EffectCatalog.ActRepeat)
+            {
+                WriteFieldPrefix(sb, "amount", pretty, inner, ref first);
+                WriteValueExpr(sb, s.Amount, pretty, inner);
+                WriteFieldPrefix(sb, "thenSteps", pretty, inner, ref first);
+                WriteStepList(sb, s.ThenSteps, pretty, inner);
+            }
+            else if (s.Kind == EffectCatalog.ActSpend)
+            {
+                WriteStringField(sb, "spendResource", s.SpendResource, pretty, inner, ref first);
+                WriteStringField(sb, "spendMode", s.SpendMode, pretty, inner, ref first);
+                if (s.SpendResource == EffectCatalog.ResBuff)
+                {
+                    WriteIntField(sb, "buffId", s.BuffId, pretty, inner, ref first);
+                }
+                WriteFieldPrefix(sb, "amount", pretty, inner, ref first);
+                WriteValueExpr(sb, s.Amount, pretty, inner);
+                WriteFieldPrefix(sb, "thenSteps", pretty, inner, ref first);
+                WriteStepList(sb, s.ThenSteps, pretty, inner);
+                if (s.ElseSteps.Count > 0)
+                {
+                    WriteFieldPrefix(sb, "elseSteps", pretty, inner, ref first);
+                    WriteStepList(sb, s.ElseSteps, pretty, inner);
+                }
+            }
+            else if (s.Kind == EffectCatalog.ActEnchantNext)
+            {
+                if (!string.IsNullOrEmpty(s.FilterName))
+                    WriteStringField(sb, "filterName", s.FilterName, pretty, inner, ref first);
+                if (s.Count != 1)
+                    WriteIntField(sb, "count", s.Count, pretty, inner, ref first);
+                WriteFieldPrefix(sb, "thenSteps", pretty, inner, ref first);
+                WriteStepList(sb, s.ThenSteps, pretty, inner);
+            }
+            else
+            {
+                WriteStringField(sb, "target", s.Target, pretty, inner, ref first);
+                WriteFieldPrefix(sb, "amount", pretty, inner, ref first);
+                WriteValueExpr(sb, s.Amount, pretty, inner);
+                if (s.Kind == EffectCatalog.ActAttack)
+                {
+                    if (s.Count != 1) WriteIntField(sb, "count", s.Count, pretty, inner, ref first);
+                    if (s.CountExpr != null && s.CountExpr.HasScaling)
+                    {
+                        WriteFieldPrefix(sb, "countExpr", pretty, inner, ref first);
+                        WriteValueExpr(sb, s.CountExpr, pretty, inner);
+                    }
+                    if (s.RandomMax > 0) WriteIntField(sb, "randomMax", s.RandomMax, pretty, inner, ref first);
+                    if (s.IgnoreDef) WriteBoolField(sb, "ignoreDef", true, pretty, inner, ref first);
+                    if (s.QiShiMult > 1) WriteIntField(sb, "qiShiMult", s.QiShiMult, pretty, inner, ref first);
+                    if (s.JianYiMult > 1) WriteIntField(sb, "jianYiMult", s.JianYiMult, pretty, inner, ref first);
+                }
+                else if (s.Kind == EffectCatalog.ActDef && s.RandomMax > 0)
+                {
+                    WriteIntField(sb, "randomMax", s.RandomMax, pretty, inner, ref first);
+                }
+                if (s.Kind == EffectCatalog.ActBuff || s.Kind == EffectCatalog.ActRemoveBuff)
+                {
+                    WriteIntField(sb, "buffId", s.BuffId, pretty, inner, ref first);
+                }
+                if (s.Kind == EffectCatalog.ActHalveDebuffs && s.ThenSteps.Count > 0)
+                {
+                    WriteFieldPrefix(sb, "thenSteps", pretty, inner, ref first);
+                    WriteStepList(sb, s.ThenSteps, pretty, inner);
+                }
+            }
+
+            if (pretty) { sb.Append("\n"); AppendSpaces(sb, indent); }
+            sb.Append("}");
+        }
+
+        static void WriteValueExpr(StringBuilder sb, ValueExpr e, bool pretty, int indent)
+        {
+            if (e == null) e = ValueExpr.Fixed(0);
+            sb.Append("{");
+            bool first = true;
+            WriteIntField(sb, "base", e.Base, false, indent, ref first);
+            if (e.ScaleSource != EffectCatalog.ScaleNone)
+            {
+                WriteStringField(sb, "scaleSource", e.ScaleSource, false, indent, ref first);
+                if (e.ScaleSource == EffectCatalog.ScaleSelfBuff || e.ScaleSource == EffectCatalog.ScaleEnemyBuff)
+                    WriteIntField(sb, "scaleBuffId", e.ScaleBuffId, false, indent, ref first);
+                if (e.ScaleNumerator != 1) WriteIntField(sb, "scaleNumerator", e.ScaleNumerator, false, indent, ref first);
+                if (e.ScaleDenominator != 1) WriteIntField(sb, "scaleDenominator", e.ScaleDenominator, false, indent, ref first);
+                if (e.ScaleCap > 0) WriteIntField(sb, "scaleCap", e.ScaleCap, false, indent, ref first);
+                if (e.ConsumeSource) WriteBoolField(sb, "consumeSource", true, false, indent, ref first);
+            }
+            sb.Append("}");
+        }
+
+        static void WriteCondition(StringBuilder sb, ConditionSpec c, bool pretty, int indent)
+        {
+            if (c == null) c = new ConditionSpec();
+            sb.Append("{");
+            bool first = true;
+            WriteStringField(sb, "kind", c.Kind, false, indent, ref first);
+            if (c.Kind == EffectCatalog.CondSelfBuffCmp || c.Kind == EffectCatalog.CondEnemyBuffCmp
+                || c.Kind == EffectCatalog.CondWuXingActive)
+            {
+                WriteIntField(sb, "buffId", c.BuffId, false, indent, ref first);
+            }
+            if (c.Kind == EffectCatalog.CondSelfStatCmp || c.Kind == EffectCatalog.CondEnemyStatCmp)
+            {
+                WriteStringField(sb, "stat", c.Stat, false, indent, ref first);
+            }
+            if (c.Kind == EffectCatalog.CondSelfBuffCmp || c.Kind == EffectCatalog.CondEnemyBuffCmp
+                || c.Kind == EffectCatalog.CondSelfStatCmp || c.Kind == EffectCatalog.CondEnemyStatCmp
+                || c.Kind == EffectCatalog.CondLastDeltaCmp)
+            {
+                WriteStringField(sb, "op", c.Op, false, indent, ref first);
+                WriteIntField(sb, "threshold", c.Threshold, false, indent, ref first);
+            }
+            else if (c.Kind == EffectCatalog.CondGuaChance)
+            {
+                WriteIntField(sb, "threshold", c.Threshold, false, indent, ref first);
+            }
+            if (c.Negate) WriteBoolField(sb, "negate", true, false, indent, ref first);
+            sb.Append("}");
+        }
+
+        // ── 基础 JSON 读写辅助 ───────────────────────────────────────────
+
+        static void WriteFieldPrefix(StringBuilder sb, string key, bool pretty, int indent, ref bool first)
+        {
+            if (!first) sb.Append(",");
+            first = false;
+            if (pretty)
+            {
+                sb.Append("\n");
+                AppendSpaces(sb, indent);
+            }
+            sb.Append(DiyCardJson.EscapeString(key));
+            sb.Append(pretty ? ": " : ":");
+        }
+
+        static void WriteStringField(StringBuilder sb, string key, string value, bool pretty, int indent, ref bool first)
+        {
+            WriteFieldPrefix(sb, key, pretty, indent, ref first);
+            sb.Append(DiyCardJson.EscapeString(value ?? ""));
+        }
+
+        static void WriteIntField(StringBuilder sb, string key, int value, bool pretty, int indent, ref bool first)
+        {
+            WriteFieldPrefix(sb, key, pretty, indent, ref first);
+            sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        }
+
+        static void WriteFloatField(StringBuilder sb, string key, float value, bool pretty, int indent, ref bool first)
+        {
+            WriteFieldPrefix(sb, key, pretty, indent, ref first);
+            if (float.IsNaN(value) || float.IsInfinity(value)) value = 0f;
+            sb.Append(value.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+
+        static void WriteBoolField(StringBuilder sb, string key, bool value, bool pretty, int indent, ref bool first)
+        {
+            WriteFieldPrefix(sb, key, pretty, indent, ref first);
+            sb.Append(value ? "true" : "false");
+        }
+
+        static void AppendSpaces(StringBuilder sb, int count)
+        {
+            for (int i = 0; i < count; i++) sb.Append(' ');
+        }
+
+        static string GetString(Dictionary<string, object> obj, string key, string fallback)
+        {
+            object v;
+            if (!obj.TryGetValue(key, out v) || v == null) return fallback;
+            var s = v as string;
+            return s != null ? s : fallback;
+        }
+
+        static int GetInt(Dictionary<string, object> obj, string key, int fallback)
+        {
+            object v;
+            if (!obj.TryGetValue(key, out v) || v == null) return fallback;
+            if (v is double) return (int)(double)v;
+            if (v is int) return (int)v;
+            if (v is long) return (int)(long)v;
+            var s = v as string;
+            if (s != null)
+            {
+                int parsed;
+                if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
+                    return parsed;
+            }
+            return fallback;
+        }
+
+        static bool GetBool(Dictionary<string, object> obj, string key, bool fallback)
+        {
+            object v;
+            if (!obj.TryGetValue(key, out v) || v == null) return fallback;
+            if (v is bool) return (bool)v;
+            return fallback;
+        }
+    }
+}

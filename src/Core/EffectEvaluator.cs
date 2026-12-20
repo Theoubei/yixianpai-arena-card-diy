@@ -1,0 +1,579 @@
+using System;
+using System.Collections.Generic;
+
+namespace ArenaCardDiy.Core
+{
+    /// <summary>
+    /// 只读战斗状态查询接口（非泛型接口，符合 YX011 / YX012）。
+    /// 纯 Core 单测用内存假状态实现，实机由 BattleCharacter 状态适配器实现。
+    /// </summary>
+    public interface IBattleEffectState
+    {
+        int GetHp(bool enemy);
+        int GetMaxHp(bool enemy);
+        int GetDef(bool enemy);
+        int GetAnima(bool enemy);
+        int GetTiPo(bool enemy);
+        int GetTiPoMax(bool enemy);
+        int GetBuff(bool enemy, int buffId);
+        int GetDebuffCount(bool enemy);
+        int GetWuXingActiveCount();
+        bool IsLianYun();
+        bool IsHouZhao();
+        bool IsXingWei();
+        bool IsWuXingActive(int buffId);
+        bool HasWoundedThisCard();
+        int GetLastDelta();
+        int GetGrowthValue();
+        int GetPlayCount();
+        int RollRandomPercent(bool useGuaXiang);
+        int RollRandomRange(int minInclusive, int maxInclusive);
+    }
+
+    /// <summary>
+    /// 单条已求值的具体战斗操作（供实时步进器或单测日志消费）。
+    /// </summary>
+    public sealed class ResolvedBattleOp
+    {
+        public string Kind;
+        public bool TargetEnemy;
+        public int Value;
+        public int Count;
+        public int BuffId;
+        public bool IgnoreDef;
+        public int QiShiMult = 1;
+        public int JianYiMult = 1;
+    }
+
+    /// <summary>
+    /// 战斗状态写入接口（立即执行非攻击类状态变更，以便后续步骤实时读到最新属性/Buff）。
+    /// </summary>
+    public interface IBattleEffectSink
+    {
+        void ApplyDef(bool enemy, int delta);
+        void ApplyAnima(bool enemy, int delta);
+        void ApplyHeal(bool enemy, int amount);
+        void ApplyDirectDamage(bool enemy, int amount);
+        void ApplyMaxHp(bool enemy, int delta);
+        void ApplyTiPo(bool enemy, int delta);
+        void ApplyMaxTiPo(bool enemy, int delta);
+        void ModifyBuff(bool enemy, int buffId, int delta);
+        void RemoveBuff(bool enemy, int buffId);
+        int CleanseDebuff(bool enemy, int count);
+        int HalveDebuffs(bool enemy);
+        int SpendResource(string resource, int buffId, int amount, bool exact);
+        void SetLastDelta(int delta);
+        void AddGrowth(int delta);
+        void RegisterEnchantNext(string filterName, int count, List<EffectStep> steps);
+        void GrantActionAgain();
+        void AddXingWei();
+        void UpgradeDeckCard(int count);
+    }
+
+    /// <summary>
+    /// 帧/步骤栈游标：将嵌套的 EffectStep 树（含 If / Spend / Repeat / HalveDebuffs）按执行顺序逐步展开，
+    /// 每次调用 NextOp 在执行前实时求值条件与动态倍率；遇到 Attack 时返回攻击操作，
+    /// 供游戏侧等待原版攻击结算后再继续推进后续步骤（可实时检测击伤状态，且无需 async/await 或 yield）。
+    /// </summary>
+    public sealed class EffectStepCursor
+    {
+        sealed class Frame
+        {
+            public List<EffectStep> Steps;
+            public int Index;
+            public int RemainingRepeats;
+        }
+
+        const int MaxTotalOps = 160;
+        const int MaxRepeatIterations = 20;
+
+        readonly List<Frame> _stack = new List<Frame>();
+        int _emittedOps;
+
+        public EffectStepCursor(List<EffectStep> rootSteps)
+        {
+            PushSteps(rootSteps, 1);
+        }
+
+        public bool IsFinished
+        {
+            get { return _stack.Count == 0 || _emittedOps >= MaxTotalOps; }
+        }
+
+        void PushSteps(List<EffectStep> steps, int repeats)
+        {
+            if (steps == null || steps.Count == 0 || repeats <= 0) return;
+            var f = new Frame();
+            f.Steps = steps;
+            f.Index = 0;
+            f.RemainingRepeats = repeats;
+            _stack.Add(f);
+        }
+
+        /// <summary>
+        /// 推进直到产出下一个实际待执行操作（Attack 或状态变更），或全部结束返回 null。
+        /// </summary>
+        public ResolvedBattleOp NextOp(IBattleEffectState state, IBattleEffectSink sink)
+        {
+            while (_stack.Count > 0 && _emittedOps < MaxTotalOps)
+            {
+                Frame top = _stack[_stack.Count - 1];
+                if (top.Steps == null || top.Index >= top.Steps.Count)
+                {
+                    if (top.RemainingRepeats > 1)
+                    {
+                        top.RemainingRepeats--;
+                        top.Index = 0;
+                        continue;
+                    }
+                    _stack.RemoveAt(_stack.Count - 1);
+                    continue;
+                }
+
+                EffectStep step = top.Steps[top.Index];
+                top.Index++;
+                if (step == null) continue;
+
+                // 1. 条件分支
+                if (step.Kind == EffectCatalog.ActIf)
+                {
+                    bool matched = EffectEvaluator.EvaluateCondition(step.Condition, state);
+                    List<EffectStep> branch = matched ? step.ThenSteps : step.ElseSteps;
+                    PushSteps(branch, 1);
+                    continue;
+                }
+
+                // 2. 重复 N 次块
+                if (step.Kind == EffectCatalog.ActRepeat)
+                {
+                    int times = EffectEvaluator.EvaluateValue(step.Amount, state, sink);
+                    if (times > MaxRepeatIterations) times = MaxRepeatIterations;
+                    if (times > 0 && step.ThenSteps.Count > 0)
+                    {
+                        PushSteps(step.ThenSteps, times);
+                    }
+                    continue;
+                }
+
+                // 3. 消耗资源/Buff 条件块（如耗费 N 层卦象/灵气/体魄，或消耗全部并把实际消耗量记入 LastDelta）
+                if (step.Kind == EffectCatalog.ActSpend)
+                {
+                    int want = EffectEvaluator.EvaluateValue(step.Amount, state, sink);
+                    bool exact = step.SpendMode != EffectCatalog.SpendUpTo;
+                    int spent = sink != null
+                        ? sink.SpendResource(step.SpendResource, step.BuffId, want, exact)
+                        : -1;
+                    bool ok = exact ? (spent >= 0) : (spent > 0);
+                    if (sink != null) sink.SetLastDelta(spent > 0 ? spent : 0);
+                    PushSteps(ok ? step.ThenSteps : step.ElseSteps, 1);
+                    continue;
+                }
+
+                // 4. 所有负面状态减半（把实际减少的总层数记入 LastDelta，并可执行嵌套 ThenSteps）
+                if (step.Kind == EffectCatalog.ActHalveDebuffs)
+                {
+                    bool enemy = step.Target == EffectCatalog.TargetEnemy;
+                    int removed = sink != null ? sink.HalveDebuffs(enemy) : 0;
+                    if (sink != null) sink.SetLastDelta(removed > 0 ? removed : 0);
+                    if (step.ThenSteps.Count > 0) PushSteps(step.ThenSteps, 1);
+                    var halveOp = new ResolvedBattleOp();
+                    halveOp.Kind = EffectCatalog.ActHalveDebuffs;
+                    halveOp.TargetEnemy = enemy;
+                    halveOp.Value = removed;
+                    halveOp.Count = 1;
+                    _emittedOps++;
+                    return halveOp;
+                }
+
+                // 5. 成长（本牌成长计数 +Amount）
+                if (step.Kind == EffectCatalog.ActGrowth)
+                {
+                    int delta = EffectEvaluator.EvaluateValue(step.Amount, state, sink);
+                    if (delta != 0 && sink != null) sink.AddGrowth(delta);
+                    var growthOp = new ResolvedBattleOp();
+                    growthOp.Kind = EffectCatalog.ActGrowth;
+                    growthOp.TargetEnemy = false;
+                    growthOp.Value = delta;
+                    growthOp.Count = 1;
+                    _emittedOps++;
+                    return growthOp;
+                }
+
+                // 6. 下张牌 / 下张含关键词牌附魔效果
+                if (step.Kind == EffectCatalog.ActEnchantNext)
+                {
+                    int charges = step.Count < 1 ? 1 : step.Count;
+                    if (sink != null && step.ThenSteps.Count > 0)
+                    {
+                        sink.RegisterEnchantNext(step.FilterName ?? "", charges, step.ThenSteps);
+                    }
+                    var encOp = new ResolvedBattleOp();
+                    encOp.Kind = EffectCatalog.ActEnchantNext;
+                    encOp.TargetEnemy = false;
+                    encOp.Value = charges;
+                    encOp.Count = charges;
+                    _emittedOps++;
+                    return encOp;
+                }
+
+                ResolvedBattleOp op = EffectEvaluator.ResolveLeafStep(step, state, sink);
+                if (op != null)
+                {
+                    _emittedOps++;
+                    return op;
+                }
+            }
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 纯 Core 效果求值引擎：动态倍率、来源消耗、条件判定、属性差值与同步执行。
+    /// </summary>
+    public static class EffectEvaluator
+    {
+        public static int EvaluateValue(ValueExpr expr, IBattleEffectState state, IBattleEffectSink consumeSink)
+        {
+            if (expr == null) return 0;
+            int total = expr.Base;
+            if (!expr.HasScaling || state == null) return total;
+
+            int srcVal = ReadScaleSource(expr.ScaleSource, expr.ScaleBuffId, state);
+            if (srcVal < 0) srcVal = 0;
+
+            int den = expr.ScaleDenominator < 1 ? 1 : expr.ScaleDenominator;
+            long scaledLong = ((long)srcVal * (long)expr.ScaleNumerator) / den;
+            int scaled = ClampInt(scaledLong);
+
+            if (expr.ScaleCap > 0)
+            {
+                if (scaled > expr.ScaleCap) scaled = expr.ScaleCap;
+                if (scaled < -expr.ScaleCap) scaled = -expr.ScaleCap;
+            }
+
+            if (expr.ConsumeSource && srcVal > 0 && consumeSink != null)
+            {
+                ConsumeScaleSource(expr.ScaleSource, expr.ScaleBuffId, srcVal, consumeSink);
+                consumeSink.SetLastDelta(srcVal);
+            }
+
+            return ClampInt((long)total + (long)scaled);
+        }
+
+        public static bool EvaluateCondition(ConditionSpec cond, IBattleEffectState state)
+        {
+            if (cond == null || state == null) return true;
+            bool raw = EvaluateConditionRaw(cond, state);
+            return cond.Negate ? !raw : raw;
+        }
+
+        static bool EvaluateConditionRaw(ConditionSpec cond, IBattleEffectState state)
+        {
+            string k = cond.Kind;
+            if (k == EffectCatalog.CondAlways) return true;
+            if (k == EffectCatalog.CondLianYun) return state.IsLianYun();
+            if (k == EffectCatalog.CondHouZhao) return state.IsHouZhao();
+            if (k == EffectCatalog.CondXingWei) return state.IsXingWei();
+            if (k == EffectCatalog.CondWounded) return state.HasWoundedThisCard();
+            if (k == EffectCatalog.CondLastDeltaCmp)
+            {
+                return Compare(state.GetLastDelta(), cond.Op, cond.Threshold);
+            }
+            if (k == EffectCatalog.CondWuXingActive)
+            {
+                if (cond.BuffId <= 0) return state.GetWuXingActiveCount() > 0;
+                return state.IsWuXingActive(cond.BuffId);
+            }
+            if (k == EffectCatalog.CondSelfBuffCmp)
+            {
+                return Compare(state.GetBuff(false, cond.BuffId), cond.Op, cond.Threshold);
+            }
+            if (k == EffectCatalog.CondEnemyBuffCmp)
+            {
+                return Compare(state.GetBuff(true, cond.BuffId), cond.Op, cond.Threshold);
+            }
+            if (k == EffectCatalog.CondSelfStatCmp)
+            {
+                return Compare(ReadStat(false, cond.Stat, state), cond.Op, cond.Threshold);
+            }
+            if (k == EffectCatalog.CondEnemyStatCmp)
+            {
+                return Compare(ReadStat(true, cond.Stat, state), cond.Op, cond.Threshold);
+            }
+            if (k == EffectCatalog.CondGuaChance)
+            {
+                int roll = state.RollRandomPercent(true);
+                return roll < cond.Threshold;
+            }
+            return true;
+        }
+
+        public static ResolvedBattleOp ResolveLeafStep(EffectStep step, IBattleEffectState state, IBattleEffectSink consumeSink)
+        {
+            if (step == null) return null;
+            string k = step.Kind;
+            bool enemy = step.Target == EffectCatalog.TargetEnemy;
+            int val = EvaluateValue(step.Amount, state, consumeSink);
+
+            if ((k == EffectCatalog.ActAttack || k == EffectCatalog.ActDef)
+                && step.RandomMax > val
+                && (step.Amount == null || !step.Amount.HasScaling)
+                && state != null)
+            {
+                val = state.RollRandomRange(val, step.RandomMax);
+            }
+
+            int count = step.Count < 1 ? 1 : step.Count;
+            if (k == EffectCatalog.ActAttack && step.CountExpr != null && step.CountExpr.HasScaling)
+            {
+                count = EvaluateValue(step.CountExpr, state, consumeSink);
+                if (count < 1) count = 1;
+                if (count > 20) count = 20;
+            }
+
+            var op = new ResolvedBattleOp();
+            op.Kind = k;
+            op.TargetEnemy = enemy;
+            op.Value = val;
+            op.Count = count;
+            op.BuffId = step.BuffId;
+            op.IgnoreDef = step.IgnoreDef;
+            op.QiShiMult = step.QiShiMult < 1 ? 1 : step.QiShiMult;
+            op.JianYiMult = step.JianYiMult < 1 ? 1 : step.JianYiMult;
+            return op;
+        }
+
+        /// <summary>
+        /// 应用单条非攻击型操作到 IBattleEffectSink；返回 true 表示需要给攻击执行器处理。
+        /// </summary>
+        public static bool ApplyNonAttackOp(ResolvedBattleOp op, IBattleEffectSink sink)
+        {
+            if (op == null || sink == null) return false;
+            string k = op.Kind;
+            if (k == EffectCatalog.ActAttack) return true;
+
+            if (k == EffectCatalog.ActDef)
+            {
+                if (op.Value != 0) sink.ApplyDef(op.TargetEnemy, op.Value);
+            }
+            else if (k == EffectCatalog.ActAnima)
+            {
+                if (op.Value != 0) sink.ApplyAnima(op.TargetEnemy, op.Value);
+            }
+            else if (k == EffectCatalog.ActHeal)
+            {
+                if (op.Value > 0) sink.ApplyHeal(op.TargetEnemy, op.Value);
+            }
+            else if (k == EffectCatalog.ActDirectDamage)
+            {
+                if (op.Value > 0) sink.ApplyDirectDamage(op.TargetEnemy, op.Value);
+            }
+            else if (k == EffectCatalog.ActMaxHp)
+            {
+                if (op.Value != 0) sink.ApplyMaxHp(op.TargetEnemy, op.Value);
+            }
+            else if (k == EffectCatalog.ActTiPo)
+            {
+                if (op.Value != 0) sink.ApplyTiPo(op.TargetEnemy, op.Value);
+            }
+            else if (k == EffectCatalog.ActMaxTiPo)
+            {
+                if (op.Value != 0) sink.ApplyMaxTiPo(op.TargetEnemy, op.Value);
+            }
+            else if (k == EffectCatalog.ActBuff)
+            {
+                if (op.Value != 0 && op.BuffId > 0) sink.ModifyBuff(op.TargetEnemy, op.BuffId, op.Value);
+            }
+            else if (k == EffectCatalog.ActRemoveBuff)
+            {
+                if (op.BuffId > 0) sink.RemoveBuff(op.TargetEnemy, op.BuffId);
+            }
+            else if (k == EffectCatalog.ActCleanseDebuff)
+            {
+                int cleansed = sink.CleanseDebuff(op.TargetEnemy, op.Value <= 0 ? -1 : op.Value);
+                if (cleansed >= 0) sink.SetLastDelta(cleansed);
+            }
+            else if (k == EffectCatalog.ActActionAgain)
+            {
+                sink.GrantActionAgain();
+            }
+            else if (k == EffectCatalog.ActAddXingWei)
+            {
+                sink.AddXingWei();
+            }
+            else if (k == EffectCatalog.ActUpgradeDeckCard)
+            {
+                if (op.Value > 0) sink.UpgradeDeckCard(op.Value);
+            }
+            // ActHalveDebuffs / ActGrowth / ActEnchantNext 已在 EffectStepCursor.NextOp 内实时生效
+            return false;
+        }
+
+        /// <summary>
+        /// 静态检测指定星级效果方案的出牌积木中是否包含任何「对敌方发起的攻击」步骤
+        /// （递归检查条件/重复/消耗/负面减半的子分支，但跳过「下张牌附魔」内的延迟子步骤）。
+        /// 供战斗引擎判定纯状态/Buff/功能牌，走原生 FallbackCardAction 施法动画路径。
+        /// </summary>
+        public static bool PlanContainsEnemyAttack(StarEffectPlan plan)
+        {
+            if (plan == null || plan.OnPlay == null || plan.OnPlay.Count == 0) return false;
+            return StepsContainEnemyAttack(plan.OnPlay, 0);
+        }
+
+        static bool StepsContainEnemyAttack(List<EffectStep> steps, int depth)
+        {
+            if (steps == null || depth > EffectStep.MaxNestingDepth + 1) return false;
+            for (int i = 0; i < steps.Count; i++)
+            {
+                EffectStep s = steps[i];
+                if (s == null) continue;
+                if (s.Kind == EffectCatalog.ActAttack)
+                {
+                    if (string.IsNullOrEmpty(s.Target) || s.Target == EffectCatalog.TargetEnemy)
+                    {
+                        return true;
+                    }
+                    continue;
+                }
+                // ActEnchantNext 的 ThenSteps 在「下一张牌」才执行，不代表当前牌本身会发起攻击
+                if (s.Kind == EffectCatalog.ActEnchantNext)
+                {
+                    continue;
+                }
+                if (s.ThenSteps != null && s.ThenSteps.Count > 0
+                    && StepsContainEnemyAttack(s.ThenSteps, depth + 1))
+                {
+                    return true;
+                }
+                if (s.ElseSteps != null && s.ElseSteps.Count > 0
+                    && StepsContainEnemyAttack(s.ElseSteps, depth + 1))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 同步执行整个步骤列表（用于单测以及受伤/回合钩子的无动画即时结算），
+        /// 若遇到攻击步骤也会回调 attackHandler 执行。
+        /// </summary>
+        public static List<ResolvedBattleOp> ExecuteAllSync(
+            List<EffectStep> steps,
+            IBattleEffectState state,
+            IBattleEffectSink sink,
+            Action<ResolvedBattleOp> attackHandler)
+        {
+            var executed = new List<ResolvedBattleOp>();
+            var cursor = new EffectStepCursor(steps);
+            while (!cursor.IsFinished)
+            {
+                ResolvedBattleOp op = cursor.NextOp(state, sink);
+                if (op == null) break;
+                executed.Add(op);
+                if (ApplyNonAttackOp(op, sink))
+                {
+                    if (attackHandler != null) attackHandler(op);
+                }
+            }
+            return executed;
+        }
+
+        static int ReadScaleSource(string source, int buffId, IBattleEffectState state)
+        {
+            if (source == EffectCatalog.ScaleSelfBuff) return state.GetBuff(false, buffId);
+            if (source == EffectCatalog.ScaleEnemyBuff) return state.GetBuff(true, buffId);
+            if (source == EffectCatalog.ScaleSelfAnima) return state.GetAnima(false);
+            if (source == EffectCatalog.ScaleEnemyAnima) return state.GetAnima(true);
+            if (source == EffectCatalog.ScaleSelfDef) return state.GetDef(false);
+            if (source == EffectCatalog.ScaleEnemyDef) return state.GetDef(true);
+            if (source == EffectCatalog.ScaleSelfHp) return state.GetHp(false);
+            if (source == EffectCatalog.ScaleEnemyHp) return state.GetHp(true);
+            if (source == EffectCatalog.ScaleSelfMaxHp) return state.GetMaxHp(false);
+            if (source == EffectCatalog.ScaleEnemyMaxHp) return state.GetMaxHp(true);
+            if (source == EffectCatalog.ScaleSelfLostHp)
+            {
+                int lost = state.GetMaxHp(false) - state.GetHp(false);
+                return lost > 0 ? lost : 0;
+            }
+            if (source == EffectCatalog.ScaleSelfTiPo) return state.GetTiPo(false);
+            if (source == EffectCatalog.ScaleSelfTiPoMax) return state.GetTiPoMax(false);
+            if (source == EffectCatalog.ScaleEnemyTiPo) return state.GetTiPo(true);
+            if (source == EffectCatalog.ScaleMaxHpDiff) return AbsDiff(state.GetMaxHp(false), state.GetMaxHp(true));
+            if (source == EffectCatalog.ScaleHpDiff) return AbsDiff(state.GetHp(false), state.GetHp(true));
+            if (source == EffectCatalog.ScaleTiPoDiff) return AbsDiff(state.GetTiPo(false), state.GetTiPo(true));
+            if (source == EffectCatalog.ScaleSelfDebuffCount) return state.GetDebuffCount(false);
+            if (source == EffectCatalog.ScaleEnemyDebuffCount) return state.GetDebuffCount(true);
+            if (source == EffectCatalog.ScaleWuXingActiveCount) return state.GetWuXingActiveCount();
+            if (source == EffectCatalog.ScaleLastDelta) return state.GetLastDelta();
+            if (source == EffectCatalog.ScaleGrowth) return state.GetGrowthValue();
+            if (source == EffectCatalog.ScalePlayCount) return state.GetPlayCount();
+            return 0;
+        }
+
+        static void ConsumeScaleSource(string source, int buffId, int amount, IBattleEffectSink sink)
+        {
+            if (source == EffectCatalog.ScaleSelfBuff)
+            {
+                if (buffId == EffectCatalog.BuffGuaXiang)
+                {
+                    sink.SpendResource(EffectCatalog.ResBuff, EffectCatalog.BuffGuaXiang, 0, false);
+                }
+                else
+                {
+                    sink.RemoveBuff(false, buffId);
+                }
+            }
+            else if (source == EffectCatalog.ScaleEnemyBuff) sink.RemoveBuff(true, buffId);
+            else if (source == EffectCatalog.ScaleSelfAnima) sink.ApplyAnima(false, -amount);
+            else if (source == EffectCatalog.ScaleEnemyAnima) sink.ApplyAnima(true, -amount);
+            else if (source == EffectCatalog.ScaleSelfDef) sink.ApplyDef(false, -amount);
+            else if (source == EffectCatalog.ScaleEnemyDef) sink.ApplyDef(true, -amount);
+            else if (source == EffectCatalog.ScaleSelfTiPo) sink.ApplyTiPo(false, -amount);
+        }
+
+        static int ReadStat(bool enemy, string stat, IBattleEffectState state)
+        {
+            if (stat == EffectCatalog.StatHp) return state.GetHp(enemy);
+            if (stat == EffectCatalog.StatMaxHp) return state.GetMaxHp(enemy);
+            if (stat == EffectCatalog.StatHpPct)
+            {
+                int maxHp = state.GetMaxHp(enemy);
+                if (maxHp <= 0) return 0;
+                return (int)((long)state.GetHp(enemy) * 100L / maxHp);
+            }
+            if (stat == EffectCatalog.StatDef) return state.GetDef(enemy);
+            if (stat == EffectCatalog.StatAnima) return state.GetAnima(enemy);
+            if (stat == EffectCatalog.StatTiPo) return state.GetTiPo(enemy);
+            if (stat == EffectCatalog.StatTiPoMax) return state.GetTiPoMax(enemy);
+            if (stat == EffectCatalog.StatMaxHpDiff) return AbsDiff(state.GetMaxHp(false), state.GetMaxHp(true));
+            if (stat == EffectCatalog.StatTiPoDiff) return AbsDiff(state.GetTiPo(false), state.GetTiPo(true));
+            if (stat == EffectCatalog.StatDebuffCount) return state.GetDebuffCount(enemy);
+            if (stat == EffectCatalog.StatWuXingCount) return state.GetWuXingActiveCount();
+            return 0;
+        }
+
+        static int AbsDiff(int a, int b)
+        {
+            long d = (long)a - (long)b;
+            if (d < 0) d = -d;
+            return ClampInt(d);
+        }
+
+        static bool Compare(int lhs, string op, int rhs)
+        {
+            if (op == EffectCatalog.OpGt) return lhs > rhs;
+            if (op == EffectCatalog.OpEq) return lhs == rhs;
+            if (op == EffectCatalog.OpLe) return lhs <= rhs;
+            if (op == EffectCatalog.OpLt) return lhs < rhs;
+            return lhs >= rhs;
+        }
+
+        static int ClampInt(long v)
+        {
+            if (v > int.MaxValue) return int.MaxValue;
+            if (v < int.MinValue) return int.MinValue;
+            return (int)v;
+        }
+    }
+}

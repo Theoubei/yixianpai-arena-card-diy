@@ -1,0 +1,43 @@
+{
+  "id": "com.cuanbei.arenacarddiy",
+  "name": "练习场自定义卡牌",
+  "version": "0.2.0",
+  "author": "Cuanbei",
+  "description": "在练习场（com.yx.arena）与卡牌 DIY 编辑器（com.cuanbei.carddiy）前置下，为自定义卡牌可视化编排 1/2/3 级实战战斗效果（攻防灵气血量、体魄与属性差值、消耗指定层数卦象/资源、动态段数、重复检定、负面减半、击伤触发、成长、下张牌附魔、持续增益修改器），与练习场零钩子冲突，支持无缝顶栏入口、一键同步 CardDiy 卡库与双向 JSON 导入导出。",
+  "sdkVersion": ">=1.0.0 <2.0.0",
+  "sandboxOnly": true,
+  "dependencies": [
+    { "id": "com.yx.arena" },
+    { "id": "com.cuanbei.carddiy", "version": ">=0.4.3" }
+  ],
+  "loadAfter": [
+    "com.yx.arena",
+    "com.cuanbei.carddiy"
+  ],
+  "entry": "plugins/ArenaCardDiy.dll",
+  "entryType": "ArenaCardDiy.ArenaCardDiyMod",
+  "provides": {
+    "hooks": [
+      "BattleExecuter.BeforeBattleStarted",
+      "CardActionBase.CheckAdjacentEffectsBeforeCard",
+      "CardActionBase.CheckAdjacentEffectsAfterCard",
+      "BattleCharacter.ShiftKeYinCard",
+      "BattleCharacter.OnTurnEnded",
+      "BattleCharacter.AfterHpModifyEffect",
+      "BattleCharacter.ModifyTiPo",
+      "BattleCharacter.ModifyBuffValue",
+      "BattleCharacter.ModifyDef",
+      "BattleCharacter.ModifyAnima",
+      "BattleCharacter.ModifyMaxHp",
+      "CardItem.LoadIcon",
+      "CardItem.ApplyCardFace",
+      "CardItem.RefreshDescription",
+      "TranslateUtil.GetCardNameTranslate",
+      "TranslateUtil.GetCardDescTranslate"
+    ],
+    "hotkeys": [
+      "F10",
+      "CTRL+ALT+5"
+    ]
+  }
+}
