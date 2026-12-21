@@ -228,7 +228,7 @@ namespace ArenaCardDiy.Game
             int subcatOverride = card.Effects != null ? card.Effects.NativeSubcategoryOverride : 0;
             cfg.subcategory = subcatOverride > 0
                 ? (Subcategory)subcatOverride
-                : (Subcategory)(int)v.Subcategory;
+                : (v.IsDream ? Subcategory.DreamCard : (Subcategory)(int)v.Subcategory);
             cfg.anima = -v.GetAnimaCostForStar(star);
             cfg.hpCost = v.GetHpCostForStar(star);
             cfg.chargeQi = plan != null ? plan.ChargeQi : 0;
@@ -244,7 +244,21 @@ namespace ArenaCardDiy.Game
             cfg.obsolete = false;
             cfg.estimateTime = 0.6f;
 
-            if (v.ArtCardId > 0)
+            if (v.FusionEnabled)
+            {
+                int artBaseA = v.ArtCardId > 0 ? CardFactory.GetBaseCardId(v.ArtCardId) : 0;
+                int artBaseB = v.ArtBCardId > 0 ? CardFactory.GetBaseCardId(v.ArtBCardId) : 0;
+                if (artBaseA > 0 && artBaseB > 0)
+                {
+                    cfg.overrideSpriteIds.Add(artBaseA);
+                    cfg.overrideSpriteIds.Add(artBaseB);
+                }
+                else if (artBaseA > 0)
+                {
+                    cfg.overrideSpriteIds.Add(artBaseA);
+                }
+            }
+            else if (v.ArtCardId > 0)
             {
                 int artBase = CardFactory.GetBaseCardId(v.ArtCardId);
                 if (artBase > 0)

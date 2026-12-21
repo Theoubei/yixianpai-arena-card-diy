@@ -313,6 +313,12 @@ namespace ArenaCardDiy.Core
             if (name == "last_delta" || name == "delta") return s.GetLastDelta();
             if (name == "growth") return s.GetGrowthValue();
             if (name == "play_count") return s.GetPlayCount();
+            if (name == "played_cards") return s.GetKeywordPlayedCount(false, "");
+            if (name == "enemy_played_cards") return s.GetKeywordPlayedCount(true, "");
+            if (name == "kuangjian" || name == "played_kuangjian") return s.GetKeywordPlayedCount(false, "狂剑");
+            if (name == "played_yunjian") return s.GetKeywordPlayedCount(false, "云剑");
+            if (name == "played_bengquan") return s.GetKeywordPlayedCount(false, "崩拳");
+            if (name == "played_lingjian") return s.GetKeywordPlayedCount(false, "灵剑");
             return 0.0;
         }
 

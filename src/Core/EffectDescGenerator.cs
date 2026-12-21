@@ -104,7 +104,7 @@ namespace ArenaCardDiy.Core
             if (hook == null || hook.Steps.Count == 0) return "";
             string body = JoinStepsInline(hook.Steps);
             if (string.IsNullOrEmpty(body)) return "";
-            string prefix = (hook.PassiveInDeck && !cardPassive ? "[被动]" : "") + EffectCatalog.TimingDisplay(hook.Timing);
+            string prefix = (hook.PassiveInDeck && !cardPassive ? "[被动]" : "") + EffectCatalog.TimingDisplay(hook.Timing, hook.FilterName);
             if (hook.MaxTriggers > 0)
             {
                 prefix = prefix + "（最多" + N(hook.MaxTriggers) + "次）";
@@ -118,8 +118,9 @@ namespace ArenaCardDiy.Core
             string target = EffectCatalog.ModifierTargetDisplay(mod.TargetKind, mod.BuffId);
             string cap = mod.MaxTriggers > 0 ? ("（最多" + N(mod.MaxTriggers) + "次）") : "";
             string pre = (mod.PassiveInDeck && !cardPassive) ? "[被动]" : "";
+            string filterTag = string.IsNullOrEmpty(mod.FilterName) ? "" : ("使用「" + mod.FilterName + "」牌时");
             string sign = mod.Bonus >= 0 ? ("多加" + N(mod.Bonus)) : ("少加" + N(-mod.Bonus));
-            return pre + "每次增加" + target + "时" + sign + "点" + cap;
+            return pre + filterTag + "每次增加" + target + "时" + sign + "点" + cap;
         }
 
         static string FormatReplace(EffectReplaceRule rep, bool cardPassive)
@@ -346,6 +347,15 @@ namespace ArenaCardDiy.Core
                 string who = step.Target == EffectCatalog.TargetEnemy ? "敌方" : "自身";
                 return "跳过" + who + "下" + val + "张牌";
             }
+            if (k == EffectCatalog.ActJumpSlot)
+            {
+                string who = step.Target == EffectCatalog.TargetEnemy ? "令敌方" : "";
+                if (step.JumpMode == EffectCatalog.JumpPrev) return who + "跳回上" + val + "张牌";
+                if (step.JumpMode == EffectCatalog.JumpNext) return who + "跳过下" + val + "张牌";
+                if (step.JumpMode == EffectCatalog.JumpKeyword)
+                    return who + "跳至下张" + (string.IsNullOrEmpty(step.FilterName) ? "牌" : ("「" + step.FilterName + "」牌"));
+                return who + "跳至第" + val + "张牌";
+            }
             if (k == EffectCatalog.ActReverseOrder)
             {
                 string who = step.Target == EffectCatalog.TargetEnemy ? "敌方" : "自身";
@@ -393,7 +403,7 @@ namespace ArenaCardDiy.Core
             }
             if (expr.HasTerm1)
             {
-                string src = EffectCatalog.ScaleSourceDisplay(expr.ScaleSource, expr.ScaleBuffId);
+                string src = EffectCatalog.ScaleSourceDisplay(expr.ScaleSource, expr.ScaleBuffId, expr.ScaleFilter);
                 string consume = expr.ConsumeSource ? "消耗全部" + src + "，" : "";
                 string opText = expr.ScaleOp == EffectCatalog.ArithAdd ? "+" : expr.ScaleOp;
                 string term = expr.ScaleDenominator > 1
@@ -404,7 +414,7 @@ namespace ArenaCardDiy.Core
             }
             if (expr.HasTerm2)
             {
-                string src2 = EffectCatalog.ScaleSourceDisplay(expr.ScaleSource2, expr.ScaleBuffId2);
+                string src2 = EffectCatalog.ScaleSourceDisplay(expr.ScaleSource2, expr.ScaleBuffId2, expr.ScaleFilter2);
                 string opText2 = expr.ScaleOp2 == EffectCatalog.ArithAdd ? "+" : expr.ScaleOp2;
                 string term2 = expr.ScaleDenominator2 > 1
                     ? (src2 + "×" + N(expr.ScaleNumerator2) + "÷" + N(expr.ScaleDenominator2))

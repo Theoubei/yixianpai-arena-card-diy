@@ -138,7 +138,6 @@ namespace ArenaCardDiy.Game
             }
 
             _registry.SyncInjectionState(true);
-            _registry.InjectAll();
             List<int> ids = _registry.GetEnabledBaseIds();
             if (ids.Count == 0)
             {

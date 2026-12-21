@@ -37,6 +37,7 @@ namespace ArenaCardDiy
         Game.WorkbenchHttpBridge _httpBridge;
         ISubscription _pumpSub;
         int _frame;
+        bool _wasInArena;
         float _lastTickErrorTime = -100f;
 #endif
 
@@ -262,6 +263,11 @@ namespace ArenaCardDiy
                 {
                     _registry.SyncInjectionState(inArena);
                 }
+                if (inArena && !_wasInArena && _cardDiy != null)
+                {
+                    _cardDiy.PrewarmInGameArts(_library.GetAllSnapshot());
+                }
+                _wasInArena = inArena;
 
                 bool showBar = inArena && Game.ArenaDetector.IsInArenaPlacement()
                     && (_showOverlayBar == null || _showOverlayBar.Value);

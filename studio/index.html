@@ -3,2694 +3,486 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>练习场自定义卡牌工作台 · Arena Card DIY v0.3</title>
-<style>
-  :root {
-    --bg: #0f131a;
-    --panel: #161c26;
-    --panel2: #1d2533;
-    --border: #2a3548;
-    --text: #e6edf7;
-    --muted: #8fa0b8;
-    --accent: #d4a656;
-    --accent2: #4aa3df;
-    --ok: #3fbf7f;
-    --warn: #e59c3c;
-    --danger: #e05d5d;
-    --purple: #b074e6;
-    --teal: #37a69b;
-    --radius: 8px;
-  }
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0; padding: 0; height: 100%; overflow: hidden;
-    background: var(--bg); color: var(--text);
-    font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
-    font-size: 13px;
-  }
-  button, input, select, textarea {
-    font-family: inherit; font-size: 13px; color: var(--text);
-  }
-  button {
-    background: var(--panel2); border: 1px solid var(--border);
-    border-radius: 6px; padding: 5px 10px; cursor: pointer;
-    transition: background .12s, border-color .12s;
-  }
-  button:hover { background: #263144; border-color: #3d4e6b; }
-  button.primary { background: #9b722c; border-color: var(--accent); color: #fff; font-weight: 600; }
-  button.primary:hover { background: #b58636; }
-  button.ok { background: #216e4a; border-color: var(--ok); color: #fff; }
-  button.ok:hover { background: #2a885c; }
-  button.blue { background: #1e567d; border-color: var(--accent2); color: #fff; }
-  button.blue:hover { background: #286e9e; }
-  button.purple { background: #4c2d6e; border-color: var(--purple); color: #f0dfff; }
-  button.purple:hover { background: #623a8c; }
-  button.teal { background: #1c5b55; border-color: var(--teal); color: #d9fffb; }
-  button.teal:hover { background: #25756d; }
-  button.danger { background: #5a2222; border-color: var(--danger); color: #ffd9d9; }
-  button.danger:hover { background: #772c2c; }
-  button.sm { padding: 3px 7px; font-size: 12px; }
-  button.xs { padding: 2px 6px; font-size: 11.5px; }
-  input[type="text"], input[type="number"], select, textarea {
-    background: #10151e; border: 1px solid var(--border);
-    border-radius: 5px; padding: 4px 7px; outline: none;
-  }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-  code {
-    background: #10151e; border: 1px solid #2b3547; border-radius: 4px;
-    padding: 0 4px; font-family: Consolas, monospace; font-size: 11.5px; color: #f0d08a;
-  }
-  .app { display: flex; flex-direction: column; height: 100vh; }
-
-  /* 顶栏 */
-  .topbar {
-    display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
-    padding: 7px 12px; background: #121720; border-bottom: 1px solid var(--border);
-  }
-  .brand { font-weight: 700; color: var(--accent); font-size: 15px; margin-right: 4px; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 5px;
-    padding: 3px 9px; border-radius: 999px; font-size: 12px;
-    background: var(--panel2); border: 1px solid var(--border);
-  }
-  .pill.on { border-color: var(--ok); color: #9ff3c5; background: rgba(63,191,127,.14); }
-  .pill.warn { border-color: var(--warn); color: #ffd99c; background: rgba(229,156,60,.14); }
-  .pill.off { color: var(--muted); }
-  .spacer { flex: 1; }
-
-  /* 主三栏 */
-  .main { display: grid; grid-template-columns: 244px 1fr 324px; flex: 1; min-height: 0; }
-  .col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
-  .col:last-child { border-right: none; }
-  .col-head {
-    padding: 8px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  }
-  .col-body { flex: 1; overflow-y: auto; padding: 10px; }
-
-  /* 左侧卡库 */
-  .card-item {
-    padding: 8px 9px; margin-bottom: 6px; border-radius: var(--radius);
-    background: var(--panel); border: 1px solid var(--border); cursor: pointer;
-  }
-  .card-item:hover { border-color: #465a7a; }
-  .card-item.active { border-color: var(--accent); background: #212836; }
-  .card-item .row1 { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
-  .card-item .cname { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .card-item .meta { font-size: 11.5px; color: var(--muted); margin-top: 3px; display: flex; justify-content: space-between; }
-  .badge { font-size: 11px; padding: 1px 5px; border-radius: 4px; background: #263144; color: #b9cae0; }
-  .badge.ok { background: rgba(63,191,127,.18); color: #8ff0bc; }
-  .badge.link { background: rgba(74,163,223,.18); color: #96d2ff; }
-  .badge.off { background: rgba(224,93,93,.18); color: #f6aaaa; }
-
-  /* 中栏标签页与子页签 */
-  .tabs { display: flex; gap: 6px; }
-  .tab { padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel2); cursor: pointer; }
-  .tab.active { background: var(--accent); color: #15120c; border-color: var(--accent); font-weight: 700; }
-  .subtabs { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 10px; }
-  .subtab {
-    padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border);
-    background: var(--panel); color: var(--muted); cursor: pointer; font-size: 12.5px;
-  }
-  .subtab:hover { color: var(--text); border-color: #465a7a; }
-  .subtab.active { background: #233349; border-color: var(--accent2); color: #fff; font-weight: 600; }
-  .star-tabs { display: inline-flex; gap: 4px; }
-  .star-tab { padding: 4px 10px; border-radius: 5px; font-size: 12px; }
-  .star-tab.active { background: var(--accent2); border-color: var(--accent2); color: #fff; font-weight: 600; }
-
-  .box {
-    background: var(--panel); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 10px; margin-bottom: 10px;
-  }
-  .box-title {
-    font-weight: 700; color: var(--accent); margin-bottom: 8px;
-    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
-  }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-  .field { display: flex; flex-direction: column; gap: 4px; }
-  .field label { font-size: 11.5px; color: var(--muted); }
-  .inline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-
-  .preset-bar {
-    display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
-    padding: 6px 8px; margin-bottom: 8px;
-    background: rgba(212,166,86,.08); border: 1px dashed rgba(212,166,86,.35); border-radius: 6px;
-  }
-  .fallback-banner {
-    padding: 6px 9px; margin-bottom: 8px; border-radius: 6px; font-size: 12px;
-    background: rgba(74,163,223,.12); border: 1px solid rgba(74,163,223,.38); color: #a9d9ff;
-    display: none; align-items: center; justify-content: space-between; gap: 8px;
-  }
-  .fallback-banner.show { display: flex; }
-
-  /* 富文本快捷工具栏 */
-  .rich-toolbar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
-  .btn-bold-wrap {
-    font-weight: 700; color: var(--accent); border-color: rgba(212,166,86,.6);
-    background: rgba(212,166,86,.14);
-  }
-  .btn-bold-wrap:hover { background: rgba(212,166,86,.26); }
-  .chip-dot {
-    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-    margin-right: 4px; vertical-align: middle; border: 1px solid rgba(255,255,255,.28);
-  }
-  .color-tool {
-    display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; margin-bottom: 6px;
-    border-radius: 6px; background: #101620; border: 1px solid var(--border);
-  }
-  .color-tool-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .color-picker-input {
-    width: 32px; height: 26px; padding: 1px 2px; border-radius: 5px;
-    background: #0d121a; border: 1px solid var(--border); cursor: pointer; flex-shrink: 0;
-  }
-  .color-hex-input {
-    width: 82px; padding: 3px 6px; font-size: 12px; font-family: Consolas, monospace;
-    text-transform: uppercase; flex-shrink: 0;
-  }
-  .swatch-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-  .swatch-btn {
-    width: 18px; height: 18px; padding: 0; border-radius: 50%;
-    border: 1.5px solid rgba(255,255,255,.32); cursor: pointer; flex-shrink: 0;
-  }
-  .swatch-btn:hover { transform: scale(1.15); border-color: #fff; }
-  .swatch-btn.active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(212,166,86,.42); }
-
-  /* 效果积木卡片 */
-  .step-card {
-    background: #1a2230; border: 1px solid #303f58; border-left: 3px solid var(--accent2);
-    border-radius: 7px; padding: 8px; margin-bottom: 7px;
-  }
-  .step-card.kind-attack { border-left-color: #e0635a; }
-  .step-card.kind-def { border-left-color: #53a9e8; }
-  .step-card.kind-buff { border-left-color: #d4a656; }
-  .step-card.kind-if { border-left-color: #b074e6; background: #1c1f30; }
-  .step-card.kind-spend { border-left-color: #e59c3c; background: #231f1a; }
-  .step-card.kind-repeat { border-left-color: #3fbf7f; background: #172522; }
-  .step-card.kind-enchant { border-left-color: #6cc5ff; background: #172230; }
-  .step-card.kind-control { border-left-color: #e67aa8; background: #261a24; }
-  .step-head { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-  .step-sub {
-    margin-top: 6px; padding: 5px 8px; background: rgba(0,0,0,.24);
-    border-radius: 5px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
-    font-size: 12px;
-  }
-  .formula-row {
-    margin-top: 5px; padding: 6px 8px; background: rgba(74,163,223,.08);
-    border: 1px solid rgba(74,163,223,.3); border-radius: 5px;
-    display: flex; flex-direction: column; gap: 5px; font-size: 12px;
-  }
-  .branch-box {
-    margin-top: 7px; padding-left: 10px; border-left: 2px dashed #5d4a88;
-  }
-  .branch-label { font-size: 11.5px; color: #c7a6f5; margin: 4px 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
-  .trigger-card {
-    background: #1a2529; border: 1px solid #2e4b52; border-left: 3px solid var(--ok);
-    border-radius: 7px; padding: 8px; margin-bottom: 8px;
-  }
-  .replace-card {
-    background: #1d1c2b; border: 1px solid #443b66; border-left: 3px solid var(--purple);
-    border-radius: 7px; padding: 8px; margin-bottom: 8px;
-  }
-  .mod-card {
-    background: #231f2a; border: 1px solid #483b60; border-left: 3px solid var(--accent);
-    border-radius: 7px; padding: 7px 8px; margin-bottom: 6px;
-    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  }
-  .num-sm { width: 64px; }
-  .num-xs { width: 52px; }
-
-  /* 右侧预览 */
-  .preview-stage {
-    background: radial-gradient(circle at 50% 35%, #242d3e, #11161f);
-    border: 1px solid var(--border); border-radius: var(--radius);
-    min-height: 360px; display: flex; align-items: center; justify-content: center;
-    padding: 10px; position: relative; overflow: hidden;
-  }
-  .preview-stage img { max-width: 100%; max-height: 410px; object-fit: contain; }
-  .preview-empty { color: var(--muted); text-align: center; padding: 20px; line-height: 1.7; }
-  .toast {
-    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-    background: #1e2838; border: 1px solid var(--accent); color: #fff;
-    padding: 8px 16px; border-radius: 999px; font-size: 13px;
-    box-shadow: 0 6px 24px rgba(0,0,0,.55); opacity: 0; pointer-events: none;
-    transition: opacity .2s; z-index: 999;
-  }
-  .toast.show { opacity: 1; }
-
-  /* 弹窗 */
-  .modal-bg {
-    position: fixed; inset: 0; background: rgba(0,0,0,.65);
-    display: none; align-items: center; justify-content: center; z-index: 900;
-  }
-  .modal-bg.open { display: flex; }
-  .modal {
-    width: min(760px, 92vw); max-height: 86vh; background: var(--panel);
-    border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column;
-  }
-  .modal-head { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
-  .modal-body { padding: 12px 14px; overflow-y: auto; flex: 1; }
-  .modal-foot { padding: 10px 14px; border-top: 1px solid var(--border); display: flex; gap: 8px; justify-content: flex-end; }
-  .official-list { max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: 6px; }
-  .official-row {
-    padding: 5px 8px; border-bottom: 1px solid #222c3c; display: flex; justify-content: space-between;
-    cursor: pointer; font-size: 12px;
-  }
-  .official-row:hover { background: #263144; }
-  .muted { color: var(--muted); font-size: 12px; }
-</style>
+<title>练习场自定义卡牌工作台 · Arena Card DIY v0.4</title>
+<link rel="stylesheet" href="studio.css" />
 </head>
 <body>
 <div class="app">
   <div class="topbar">
-    <span class="brand">⚔️ 练习场自定义卡牌工作台 v0.3</span>
+    <span class="brand">⚔️ 练习场自定义卡牌工作台 v0.4</span>
     <span id="arenaPill" class="pill off">练习场：检测中…</span>
     <span id="refinedPill" class="pill warn" style="display:none;">
       <span id="refinedPillText"></span>
-      <button class="xs danger" style="padding:1px 5px;" onclick="clearArenaRefined()" title="清空当前编辑方已炼化的自制牌开局效果">清空</button>
+      <button class="xs danger" style="padding:1px 5px;" onclick="clearArenaRefined()" title="清空当前编辑方已炼化的灵植牌">清空</button>
     </span>
     <span id="cardDiyPill" class="pill off">CardDiy：检测中…</span>
     <div class="spacer"></div>
-    <button class="ok sm" onclick="dealCurrent(1)">发 1 级</button>
-    <button class="ok sm" onclick="dealCurrent(2)">发 2 级</button>
-    <button class="ok sm" onclick="dealCurrent(3)">发 3 级</button>
-    <button class="blue sm" onclick="openArenaGallery()">打开自定义图鉴</button>
-    <button class="sm" onclick="hotRefreshArena()">热刷新牌桌</button>
-    <button class="primary sm" onclick="syncCardDiyLive()">从 CardDiy 实时同步</button>
-    <button class="sm" onclick="openJsonModal()">导入 / 导出 JSON</button>
+    <button class="ok sm" onclick="dealCurrent(1)">发1级</button>
+    <button class="ok sm" onclick="dealCurrent(2)">发2级</button>
+    <button class="ok sm" onclick="dealCurrent(3)">发3级</button>
+    <button class="blue sm" onclick="openArenaGallery()">自定义图鉴</button>
+    <button class="sm" onclick="hotRefreshArena()">热刷新</button>
+    <button class="primary sm" onclick="syncCardDiyLive()">从 CardDiy 同步</button>
+    <button class="sm" onclick="openJsonModal()">JSON</button>
   </div>
 
   <div class="main">
-    <!-- 左栏：卡库 -->
+    <!-- 左栏：卡库（支持多选/全选/反选批量删除） -->
     <div class="col">
       <div class="col-head">
-        <input id="libSearch" type="text" placeholder="搜索卡名 / ID…" style="flex:1;min-width:96px" oninput="renderLibrary()" />
+        <input id="libSearch" type="text" placeholder="搜索卡名 / ID…" style="flex:1;min-width:84px" oninput="renderLibrary()" />
         <button class="primary sm" onclick="createCard()">+ 新建</button>
-        <button class="sm" onclick="duplicateCard()">复制</button>
-        <button class="danger sm" onclick="deleteCard()">删</button>
+        <button class="sm" onclick="duplicateCard()" title="复制当前牌">复制</button>
+        <button id="btnBatchMode" class="sm" onclick="toggleBatchMode()" title="批量选择与删除卡牌">管理</button>
+      </div>
+      <div id="batchBar" class="batch-bar">
+        <button class="xs" onclick="batchSelectAll()">全选</button>
+        <button class="xs" onclick="batchInvert()">反选</button>
+        <button class="xs" onclick="batchClear()">不选</button>
+        <div class="spacer"></div>
+        <button id="btnBatchDel" class="xs danger" onclick="batchDeleteSelected()">删除 (0)</button>
       </div>
       <div id="libList" class="col-body"></div>
       <div class="col-head" style="border-top:1px solid var(--border);border-bottom:none;">
-        <button class="sm" style="flex:1" onclick="importLatestCardDiy()">导入 CardDiy 最新 JSON</button>
+        <button class="sm" style="flex:1" onclick="importLatestCardDiy()">导入最新 JSON</button>
         <button class="sm" onclick="openCardDiyFolder('root')">打开目录</button>
       </div>
     </div>
 
-    <!-- 中栏：核心编辑器 -->
+    <!-- 中栏：精简新人友好编辑器 -->
     <div class="col">
       <div class="col-head">
         <div class="tabs">
-          <div id="tabEffects" class="tab active" onclick="switchTab('effects')">⚡ 战斗效果积木</div>
-          <div id="tabVisual" class="tab" onclick="switchTab('visual')">🎨 卡面外观与立绘</div>
+          <button id="tabBtnEffects" class="tab active" onclick="switchTab('effects')">⚔ 战斗效果</button>
+          <button id="tabBtnVisual" class="tab" onclick="switchTab('visual')">🎨 卡面与融合</button>
         </div>
         <div class="spacer"></div>
-        <label class="inline" style="cursor:pointer;">
-          <input id="chkEnabled" type="checkbox" onchange="onFieldChange()" />
-          <span>启用到练习场</span>
+        <label class="inline" style="cursor:pointer;font-size:12.5px;">
+          <input id="chkEnabled" type="checkbox" onchange="onFieldChange()" /> 启用到练习场
         </label>
-        <span id="runtimeIdBadge" class="badge">#--</span>
+        <span id="runtimeIdBadge" class="badge">#—</span>
+        <button class="xs danger" onclick="deleteCard()" title="删除当前选中的卡牌">删当前牌</button>
       </div>
 
       <div class="col-body">
-        <!-- Tab 1: 效果编排 -->
-        <div id="paneEffects">
-          <div class="box">
-            <div class="box-title">
-              <div class="inline">
-                <span>编辑星级：</span>
-                <div class="star-tabs">
-                  <button id="starBtn1" class="star-tab active" onclick="switchStar(1)">1 级</button>
-                  <button id="starBtn2" class="star-tab" onclick="switchStar(2)">2 级</button>
-                  <button id="starBtn3" class="star-tab" onclick="switchStar(3)">3 级</button>
-                </div>
-                <button class="sm" onclick="copyCurrentStarToAll()">复制到全部三档</button>
+        <!-- Tab 1: 战斗效果 -->
+        <div id="tabEffects">
+          <div class="box" style="padding:9px 10px;">
+            <div class="inline" style="margin-bottom:8px;">
+              <span class="muted">星级：</span>
+              <div class="star-tabs">
+                <button id="starBtn1" class="star-tab active" onclick="switchStar(1)">1 级</button>
+                <button id="starBtn2" class="star-tab" onclick="switchStar(2)">2 级</button>
+                <button id="starBtn3" class="star-tab" onclick="switchStar(3)">3 级</button>
               </div>
-              <label class="inline" style="font-weight:400;font-size:12px;cursor:pointer;">
-                <input id="chkAutoDesc" type="checkbox" onchange="onAutoDescToggle()" />
-                <span>按效果自动生成描述</span>
+              <button class="xs" onclick="copyCurrentStarToAll()">复制到三档</button>
+              <button class="xs primary" onclick="openTemplateModal()">✨ 套用模板库…</button>
+              <div class="spacer"></div>
+              <label class="inline" style="cursor:pointer;font-size:12px;">
+                <input id="chkAutoDesc" type="checkbox" onchange="onAutoDescToggle()" /> 自动生成描述
               </label>
             </div>
-            <div id="starFallbackBanner" class="fallback-banner">
-              <span id="starFallbackText"></span>
-              <button class="xs blue" onclick="copyFallbackIntoCurrentStar()">从低星级复制过来编辑</button>
-            </div>
-            <div class="grid3">
+
+            <div class="grid4" style="align-items:end;">
+              <div class="field"><label>灵气消耗</label><input id="inpStarAnima" type="number" min="0" max="99" onchange="onStarCostChange()" /></div>
+              <div class="field"><label>生命消耗</label><input id="inpStarHp" type="number" min="0" max="99" onchange="onStarCostChange()" /></div>
               <div class="field">
-                <label>当前星级灵气消耗</label>
-                <input id="effAnimaCost" type="number" min="0" max="99" onchange="onEffCostChange()" />
-              </div>
-              <div class="field">
-                <label>当前星级生命消耗</label>
-                <input id="effHpCost" type="number" min="0" max="99" onchange="onEffCostChange()" />
-              </div>
-              <div class="field">
-                <label>牌型（普通/消耗/持续/炼化/变化）</label>
-                <select id="effCardType" onchange="onEffCardTypeChange()">
+                <label>牌型</label>
+                <select id="selCardType" onchange="onFieldChange()">
                   <option value="Normal">普通</option>
                   <option value="Consume">消耗</option>
                   <option value="Sustain">持续</option>
-                  <option value="Refine">炼化</option>
+                  <option value="Refine">炼化 (灵植)</option>
                   <option value="Change">变化</option>
                 </select>
               </div>
-            </div>
-            <div class="grid3" style="margin-top:8px;">
-              <div class="field">
-                <label title="灵气不足无法打出时，自动触发官方[蓄灵]并获得对应灵气">蓄灵值（0=无蓄灵）</label>
-                <input id="effChargeQi" type="number" min="0" max="99" onchange="onPlanMetaChange()" />
-              </div>
-              <div class="field">
-                <label title="打出 N 次后自动[耗尽]置灰跳过（0=不耗尽，1=标准[耗尽]）">耗尽次数（0=不耗尽，1=用1次耗尽）</label>
-                <input id="effExhaustUses" type="number" min="0" max="99" onchange="onPlanMetaChange()" />
-              </div>
-              <div class="field">
-                <label title="可让自制牌直接参与游戏原生甜粽/咸粽/马牌判定">活动/原生子类别覆盖</label>
-                <select id="effNativeSubcat" onchange="onNativeSubcatChange()">
-                  <option value="0">跟随外观子类别</option>
-                  <option value="8">端午·甜粽（TianZong）</option>
-                  <option value="9">端午·咸粽（XianZong）</option>
-                  <option value="15">马年·马牌（MaCard）</option>
-                  <option value="10">融汇（RongHui）</option>
-                  <option value="7">转换（ZhuanHuan）</option>
-                </select>
+              <div class="inline" style="justify-content:flex-end;padding-bottom:3px;">
+                <label class="inline" style="cursor:pointer;font-size:12px;"><input id="chkActionAgain" type="checkbox" onchange="onFieldChange()" /> 再动</label>
+                <button id="btnAdvCardMeta" class="xs" onclick="toggleAdvMeta()">⚙ 高级规则</button>
               </div>
             </div>
-            <div class="inline" style="margin-top:8px;gap:14px;">
-              <label class="inline" style="cursor:pointer;">
-                <input id="effActionAgain" type="checkbox" onchange="onEffActionAgainChange()" />
-                <span>无条件[再次行动]</span>
-              </label>
-              <label class="inline" style="cursor:pointer;" title="开启后，前一张崩拳的附魔打到本牌时会触发并顺延给第三张牌（如崩拳·连）">
-                <input id="effLianBeng" type="checkbox" onchange="onPlanMetaChange()" />
-                <span>视作「崩拳·连」顺延传导</span>
-              </label>
-              <label class="inline" style="cursor:pointer;" title="开启后，本牌全部触发器/修改器/替换器/虚弱破绽倍率放入牌组开局即生效，无需打出">
-                <input id="effPassiveCard" type="checkbox" onchange="onPlanMetaChange()" />
-                <span>纯被动牌（放入牌组即生效）</span>
-              </label>
-            </div>
-          </div>
 
-          <!-- 效果子页签 -->
-          <div class="subtabs">
-            <div id="subTabPlay" class="subtab active" onclick="switchSubTab('play')">⚔️ 出牌积木 <span id="cntPlay" class="badge">0</span></div>
-            <div id="subTabOpenRefine" class="subtab" onclick="switchSubTab('open_refine')">🌅 开局 & 炼化(灵植) <span id="cntOpenRefine" class="badge">0</span></div>
-            <div id="subTabRules" class="subtab" onclick="switchSubTab('rules')">🛡️ 免耗 / 效果替换 / 虚弱破绽倍率 <span id="cntRules" class="badge">0</span></div>
-            <div id="subTabHooks" class="subtab" onclick="switchSubTab('hooks')">🔄 持续 / 被动触发与修改器 <span id="cntHooks" class="badge">0</span></div>
-          </div>
-
-          <!-- SubTab 1: 出牌即时效果 -->
-          <div id="paneSubPlay">
-            <div class="box">
-              <div class="box-title">
-                <span>出牌即时效果（按顺序执行）</span>
-                <div class="inline">
-                  <button class="sm" onclick="addStep('attack')">+ 攻击</button>
-                  <button class="sm" onclick="addStep('def')">+ 加防</button>
-                  <button class="sm" onclick="addStep('anima')">+ 灵气</button>
-                  <button class="sm" onclick="addStep('tipo')">+ 体魄</button>
-                  <button class="sm" onclick="addStep('buff')">+ Buff/木刺/负面</button>
-                  <button class="sm teal" onclick="addStep('transfer_buff')">+ 转移Buff</button>
-                  <button class="sm" onclick="addStep('skip_turn')">+ 停止回合</button>
-                  <button class="sm" onclick="addStep('skip_next_card')">+ 跳过下张牌</button>
-                  <button class="sm" onclick="addStep('action_again_cap')">+ 再动上限</button>
-                  <button class="sm purple" onclick="addStep('enchant_next')">+ 下张牌附魔</button>
-                  <button class="sm purple" onclick="addStep('enchant_next_attack')">+ 下次攻击附带</button>
-                  <button class="sm" onclick="addStep('spend')">+ 消耗分支</button>
-                  <button class="sm" onclick="addStep('repeat')">+ 重复N次</button>
-                  <button class="sm" onclick="addStep('halve_debuffs')">+ 负面减半</button>
-                  <button class="sm" onclick="addStep('debuff_potency')">+ 虚弱/破绽%</button>
-                  <button class="sm blue" onclick="addStep('if')">+ 条件IF</button>
+            <div id="advMetaDrawer" class="drawer" style="display:none;">
+              <div class="grid3">
+                <div class="field"><label>蓄灵值 (0=无蓄灵)</label><input id="inpChargeQi" type="number" min="0" max="99" onchange="onPlanMetaChange()" /></div>
+                <div class="field"><label>耗尽次数 (0=不耗尽)</label><input id="inpExhaustUses" type="number" min="0" max="99" onchange="onPlanMetaChange()" /></div>
+                <div class="field">
+                  <label>活动/原生子类覆盖</label>
+                  <select id="selNativeSubcat" onchange="onFieldChange()">
+                    <option value="0">跟随外观</option>
+                    <option value="8">甜粽 (8)</option>
+                    <option value="9">咸粽 (9)</option>
+                    <option value="15">马牌 (15)</option>
+                    <option value="10">融汇 (10)</option>
+                    <option value="7">转换 (7)</option>
+                  </select>
                 </div>
               </div>
-
-              <div class="preset-bar">
-                <span class="muted" style="color:var(--accent);font-weight:600;">⚡ 快捷机制模板：</span>
-                <button class="xs" onclick="applyPreset('muci_build')" title="木刺(645)+加攻转木刺(646)">🌿木刺流</button>
-                <button class="xs" onclick="applyPreset('dinghun_skip')" title="七星定魂：令敌方无法行动1回合">🌌七星定魂停回合</button>
-                <button class="xs" onclick="applyPreset('dragon_cap')" title="返虚龙：加攻+护体+本场每回合再动上限+1+龙">🐉返虚龙再动+1</button>
-                <button class="xs" onclick="applyPreset('bengquan_chain')" title="崩拳附魔下一张崩拳（遇崩拳·连自动顺延给第三张）">👊崩拳连传导</button>
-                <button class="xs" onclick="applyPreset('transfer_debuff')" title="将自身全部负面转移给敌方，每转移1层+2攻">🔁转移负面反击</button>
-                <button class="xs" onclick="applyPreset('odd_even_slot')" title="奇数格造成高攻，偶数格加防并加灵气">🎲奇偶格双效果</button>
-                <button class="xs" onclick="applyPreset('replace_sustain')" title="持续牌：之后每次获得加攻改为获得等量木刺，或每次加防改为打直伤">✨持续效果替换</button>
-                <button class="xs" onclick="applyPreset('waive_cost')" title="满足先机/星位时此牌不消耗灵气与生命">💧条件免耗</button>
-                <button class="xs" onclick="applyPreset('xianji_houzhao_xuling')" title="先机+后招+蓄灵一体模板">⚡先机/后招/蓄灵</button>
-                <button class="xs" onclick="applyPreset('debuff_potency_up')" title="施加虚弱+破绽，且令敌方虚弱/破绽效果各提升20%">📉虚弱破绽增幅</button>
-                <button class="xs" onclick="applyPreset('skip_enemy_card')" title="跳过敌方下一张牌">⏭️跳过敌方下张牌</button>
-                <button class="xs" onclick="applyPreset('debuff_formula')" title="用高级四则公式按敌方单一与全部负面计数打伤害">🧮负面计数四则公式</button>
-                <button class="xs" onclick="applyPreset('next_atk_rider')" title="下一次攻击伤害+6、无视防御并附带内伤与吸血">🗡️下次攻击附带</button>
-                <button class="xs" onclick="applyPreset('lingzhi_refine')" title="灵植牌：备战炼化后，开局给敌方1层虚弱并每回合加防">🌱灵植炼化生效</button>
-                <button class="xs" onclick="applyPreset('opening_passive')" title="开局亮牌生效+放入牌组即被动生效">🌅开局+被动牌</button>
-                <button class="xs" onclick="applyPreset('zongzi_event')" title="活动牌：甜粽子类别+食欲+按粽子状态数增益">🍙端午粽子牌</button>
-                <button class="xs" onclick="applyPreset('macard_event')" title="活动牌：马牌子类别+策马扬鞭/走马观花/换位反转">🐴马牌特技</button>
-                <button class="xs" onclick="applyPreset('tipo_atk')" title="百杀破境掌类：基础攻+按自身体魄缩放">💪体魄加成攻</button>
-                <button class="xs" onclick="applyPreset('spend_gua')" title="消耗1层卦象触发追加攻">☯️耗卦象触发</button>
-                <button class="xs" onclick="applyPreset('tiger_halve')" title="猛虎下山类：负面减半+双倍气势">🐯负面减半双气势</button>
+              <div class="inline" style="margin-top:7px;">
+                <label class="inline" style="cursor:pointer;font-size:12px;"><input id="chkLianBeng" type="checkbox" onchange="onPlanMetaChange()" /> 视作「崩拳·连」顺延附魔</label>
+                <label class="inline" style="cursor:pointer;font-size:12px;"><input id="chkPassiveCard" type="checkbox" onchange="onPlanMetaChange()" /> 纯被动牌（放入卡组即生效）</label>
               </div>
+            </div>
+          </div>
 
+          <div id="starFallbackBanner" class="fallback-banner">
+            <span id="starFallbackText"></span>
+            <button class="xs blue" onclick="cloneFallbackIntoCurrentStar()">复制低星级到此星级编辑</button>
+          </div>
+
+          <!-- 3 大清爽子页签 -->
+          <div class="subtabs">
+            <button id="subBtnPlay" class="subtab active" onclick="switchSubTab('play')">⚔ 出牌效果 <span id="cntPlay" class="badge">0</span></button>
+            <button id="subBtnSustain" class="subtab" onclick="switchSubTab('sustain')">🔄 持续 / 特定牌联动 <span id="cntSustain" class="badge">0</span></button>
+            <button id="subBtnOpen" class="subtab" onclick="switchSubTab('opening')">🌅 开局 / 炼化(灵植) <span id="cntOpen" class="badge">0</span></button>
+          </div>
+
+          <!-- 子页签 1：出牌即时效果 -->
+          <div id="subTabPlay">
+            <div class="box">
+              <div class="add-bar">
+                <button class="xs primary" onclick="addStepTo('onPlay','attack')">+ 攻击</button>
+                <button class="xs blue" onclick="addStepTo('onPlay','def')">+ 加防</button>
+                <button class="xs" onclick="addStepTo('onPlay','anima')">+ 灵气</button>
+                <button class="xs" onclick="addStepTo('onPlay','buff')">+ Buff / 负面</button>
+                <button class="xs purple" onclick="addStepTo('onPlay','if')">+ 条件 IF</button>
+                <div class="more-wrap">
+                  <button id="btnMoreBlocks" class="xs teal" onclick="toggleMoreMenu(event)">+ 成长 / 跳格 / 更多 ▾</button>
+                  <div id="moreMenu" class="more-menu">
+                    <div class="more-grp">成长与资源</div>
+                    <div class="more-grid">
+                      <button class="xs ok" onclick="pickMore('growth')">🌱 本牌成长 (+N)</button>
+                      <button class="xs" onclick="pickMore('heal')">❤ 恢复生命</button>
+                      <button class="xs" onclick="pickMore('direct_damage')">🩸 失去生命(直伤)</button>
+                      <button class="xs" onclick="pickMore('max_hp')">♥ 生命上限</button>
+                      <button class="xs" onclick="pickMore('tipo')">💪 体魄</button>
+                      <button class="xs" onclick="pickMore('max_tipo')">体魄上限</button>
+                      <button class="xs" onclick="pickMore('action_again')">⚡ 再次行动</button>
+                    </div>
+                    <div class="more-grp">跳格 / 控制 / 负面联动</div>
+                    <div class="more-grid">
+                      <button class="xs teal" onclick="pickMore('jump_slot')">⏩ 跳至第N张 / 上下张</button>
+                      <button class="xs danger" onclick="pickMore('skip_turn')">🧊 停回合(定魂)</button>
+                      <button class="xs teal" onclick="pickMore('transfer_buff')">🔄 转移 Buff/负面</button>
+                      <button class="xs" onclick="pickMore('halve_debuffs')">✂ 负面减半</button>
+                      <button class="xs" onclick="pickMore('cleanse_debuff')">清除负面</button>
+                      <button class="xs" onclick="pickMore('remove_buff')">移除指定Buff</button>
+                      <button class="xs" onclick="pickMore('action_again_cap')">🐉 再动上限+N</button>
+                      <button class="xs" onclick="pickMore('debuff_potency')">⚖ 虚弱/破绽%</button>
+                    </div>
+                    <div class="more-grp">附魔 / 流程 / 特殊</div>
+                    <div class="more-grid">
+                      <button class="xs blue" onclick="pickMore('enchant_next')">✨ 下张牌附魔</button>
+                      <button class="xs purple" onclick="pickMore('enchant_next_attack')">🎯 下次攻击附带</button>
+                      <button class="xs" onclick="pickMore('spend')">💎 消耗资源分支</button>
+                      <button class="xs ok" onclick="pickMore('repeat')">🔁 重复 N 次</button>
+                      <button class="xs" onclick="pickMore('reverse_order')">反转顺序</button>
+                      <button class="xs" onclick="pickMore('swap_cards')">交换牌位</button>
+                      <button class="xs" onclick="pickMore('add_xingwei')">加星位</button>
+                      <button class="xs" onclick="pickMore('upgrade_deck_card')">升级牌</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
               <div id="onPlayList"></div>
             </div>
           </div>
 
-          <!-- SubTab 2: 开局 & 炼化(灵植) -->
-          <div id="paneSubOpenRefine" style="display:none;">
+          <!-- 子页签 2：持续 / 特定牌联动 / 高级修改器 -->
+          <div id="subTabSustain" style="display:none;">
             <div class="box">
               <div class="box-title">
-                <span>🌅 开局生效积木（战斗开始时原生亮牌弹框自动触发）</span>
+                <span>🔄 持续 / 被动触发器（使用特定牌、回合、受伤、击伤）</span>
                 <div class="inline">
-                  <button class="sm" onclick="addPlanStep('onOpening','buff')">+ 开局Buff/负面</button>
-                  <button class="sm" onclick="addPlanStep('onOpening','def')">+ 开局加防</button>
-                  <button class="sm" onclick="addPlanStep('onOpening','anima')">+ 开局灵气</button>
-                  <button class="sm" onclick="addPlanStep('onOpening','direct_damage')">+ 开局直伤</button>
-                  <button class="sm" onclick="addPlanStep('onOpening','add_xingwei')">+ 星位</button>
-                  <button class="sm blue" onclick="addPlanStep('onOpening','if')">+ 条件IF</button>
+                  <button class="xs ok" onclick="addTrigger('before_card','猫')">+ 使用特定牌时</button>
+                  <button class="xs" onclick="addTrigger('after_card','')">+ 出牌后</button>
+                  <button class="xs" onclick="addTrigger('turn_start','')">+ 每回合</button>
+                  <button class="xs" onclick="addTrigger('on_hit','')">+ 受伤/击伤</button>
                 </div>
               </div>
-              <div class="muted" style="margin-bottom:6px;">只需将此牌摆上牌桌，开局即自动播放官方亮牌动画并执行以下积木（支持先手/格号/属性判断）。</div>
+              <div id="triggersList"></div>
+            </div>
+
+            <div class="box">
+              <div class="box-title">
+                <span>⚡ 持续属性 / Buff 增益加成（每次获得某属性时多加 N）</span>
+                <div class="inline">
+                  <button class="xs" onclick="addModifier('tipo',16)">+ 体魄加成</button>
+                  <button class="xs" onclick="addModifier('buff',16)">+ Buff加成</button>
+                  <button class="xs" onclick="addModifier('def',0)">+ 加防加成</button>
+                </div>
+              </div>
+              <div id="modifiersList"></div>
+            </div>
+
+            <div class="box" style="padding:8px 10px;">
+              <div class="inline" style="justify-content:space-between;cursor:pointer;" onclick="toggleAdvRules()">
+                <span style="font-weight:700;color:var(--purple);">⚙ 高级规则：条件免耗 / 效果替换 / 虚弱破绽倍率 <span id="cntAdvRules" class="badge">0</span></span>
+                <span id="advRulesArrow" class="muted">展开 ▾</span>
+              </div>
+              <div id="advRulesBody" style="display:none;margin-top:9px;">
+                <div class="inline" style="justify-content:space-between;margin-bottom:6px;">
+                  <span class="muted">💧 条件免耗（满足条件不耗灵气/生命/不消耗此牌）</span>
+                  <div class="inline">
+                    <button class="xs blue" onclick="addCostWaive('anima')">+ 免耗灵气</button>
+                    <button class="xs blue" onclick="addCostWaive('hp')">+ 免耗生命</button>
+                    <button class="xs purple" onclick="addCostWaive('card_consume')">+ 不消耗/不耗尽</button>
+                  </div>
+                </div>
+                <div id="costWaivesList" style="margin-bottom:10px;"></div>
+
+                <div class="inline" style="justify-content:space-between;margin-bottom:6px;">
+                  <span class="muted">✨ 持续效果替换器（将获得防御/Buff/受负面替换为另一效果）</span>
+                  <div class="inline">
+                    <button class="xs purple" onclick="addReplace('buff',2)">+ Buff替换为</button>
+                    <button class="xs purple" onclick="addReplace('def',0)">+ 加防替换为</button>
+                    <button class="xs purple" onclick="addReplace('debuff_any',0)">+ 负面替换为</button>
+                    <button class="xs purple" onclick="addReplace('play_card',0)">+ 出牌替换为</button>
+                  </div>
+                </div>
+                <div id="replacesList" style="margin-bottom:10px;"></div>
+
+                <div class="inline" style="justify-content:space-between;margin-bottom:6px;">
+                  <span class="muted">⚖ 虚弱 / 破绽倍率增减（正数提升%、负数降低%）</span>
+                  <div class="inline">
+                    <button class="xs danger" onclick="addPotency('enemy','pozhan',20)">+ 敌方破绽+20%</button>
+                    <button class="xs danger" onclick="addPotency('enemy','xuruo',20)">+ 敌方虚弱+20%</button>
+                    <button class="xs ok" onclick="addPotency('self','xuruo',-20)">+ 自身虚弱-20%</button>
+                  </div>
+                </div>
+                <div id="potenciesList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 子页签 3：开局 / 炼化 -->
+          <div id="subTabOpening" style="display:none;">
+            <div class="box">
+              <div class="box-title">
+                <span>🌅 [开局] 效果（放入卡组后，对局开局原生亮牌触发）</span>
+                <div class="inline">
+                  <button class="xs primary" onclick="addStepTo('onOpening','buff')">+ Buff/负面</button>
+                  <button class="xs blue" onclick="addStepTo('onOpening','def')">+ 加防</button>
+                  <button class="xs" onclick="addStepTo('onOpening','anima')">+ 灵气</button>
+                  <button class="xs" onclick="addStepTo('onOpening','direct_damage')">+ 直伤</button>
+                  <button class="xs purple" onclick="addStepTo('onOpening','if')">+ IF</button>
+                </div>
+              </div>
               <div id="onOpeningList"></div>
             </div>
 
             <div class="box">
               <div class="box-title">
-                <span>🌱 炼化后对局生效积木（灵植牌模式：备战期拖去炼化，开局自动生效）</span>
+                <span>🌿 [炼化] 效果（灵植牌模式：备战期炼化后本场开局自动触发）</span>
                 <div class="inline">
-                  <button class="sm ok" onclick="addPlanStep('onRefine','buff')">+ 炼化开局Buff/虚弱</button>
-                  <button class="sm" onclick="addPlanStep('onRefine','max_hp')">+ 开局生命上限</button>
-                  <button class="sm" onclick="addPlanStep('onRefine','tipo')">+ 开局体魄</button>
-                  <button class="sm" onclick="addPlanStep('onRefine','def')">+ 开局防御</button>
-                  <button class="sm" onclick="addPlanStep('onRefine','anima')">+ 开局灵气</button>
-                  <button class="sm blue" onclick="addPlanStep('onRefine','if')">+ 条件IF</button>
+                  <button class="xs ok" onclick="addStepTo('onRefine','buff')">+ Buff/负面</button>
+                  <button class="xs blue" onclick="addStepTo('onRefine','def')">+ 加防</button>
+                  <button class="xs" onclick="addStepTo('onRefine','anima')">+ 灵气</button>
+                  <button class="xs" onclick="addStepTo('onRefine','max_hp')">+ 生命上限</button>
+                  <button class="xs" onclick="addStepTo('onRefine','direct_damage')">+ 直伤</button>
                 </div>
               </div>
-              <div class="muted" style="margin-bottom:6px;">在练习场备战阶段将此牌拖入「炼化」火焰后，对当前编辑方生效（例：给敌方施加 1 层[虚弱]；可在顶栏随时清空已炼化列表）。</div>
+              <div class="muted" style="margin-bottom:6px;">仅当此处配置了炼化积木或牌型为「炼化 (灵植)」时，备战期炼化此牌才会记录开局生效；普通/持续牌被手动炼化弃牌不会误触发。</div>
               <div id="onRefineList"></div>
             </div>
           </div>
 
-          <!-- SubTab 3: 条件免耗 / 持续效果替换 / 虚弱破绽倍率 -->
-          <div id="paneSubRules" style="display:none;">
-            <div class="box">
-              <div class="box-title">
-                <span>💧 条件免耗规则（满足条件时此牌不消耗灵气 / 生命 / 此牌不消耗与不耗尽）</span>
-                <div class="inline">
-                  <button class="sm blue" onclick="addCostWaive('anima')">+ 条件不耗灵气</button>
-                  <button class="sm blue" onclick="addCostWaive('hp')">+ 条件不耗生命</button>
-                  <button class="sm purple" onclick="addCostWaive('card_consume')">+ 条件不消耗/不耗尽此牌</button>
-                </div>
-              </div>
-              <div id="costWaiveList"></div>
-            </div>
-
-            <div class="box">
-              <div class="box-title">
-                <span>✨ 持续 / 被动效果替换器（将获得某状态/防御/灵气/负面/打出某牌替换为另一效果）</span>
-                <div class="inline">
-                  <button class="sm purple" onclick="addReplace('buff', 2)">+ Buff替换为…</button>
-                  <button class="sm purple" onclick="addReplace('def', 0)">+ 加防替换为…</button>
-                  <button class="sm purple" onclick="addReplace('debuff_any', 0)">+ 受负面替换为…</button>
-                  <button class="sm purple" onclick="addReplace('play_card', 0)">+ 打出特定牌替换为…</button>
-                </div>
-              </div>
-              <div class="muted" style="margin-bottom:6px;">提示：触发替换时，原始变动量会自动写入「上次消耗/变动值」，可在替换积木中直接缩放使用！</div>
-              <div id="replaceList"></div>
-            </div>
-
-            <div class="box">
-              <div class="box-title">
-                <span>📉 虚弱 / 破绽效果倍率提升或降低（原版均为 ±40%）</span>
-                <div class="inline">
-                  <button class="sm primary" onclick="addPotency('enemy','xuruo',20)">+ 敌方虚弱增强 +20%</button>
-                  <button class="sm primary" onclick="addPotency('enemy','pozhan',20)">+ 敌方破绽增强 +20%</button>
-                  <button class="sm" onclick="addPotency('self','xuruo',-20)">+ 自身虚弱削弱 -20%</button>
-                  <button class="sm" onclick="addPotency('self','pozhan',-20)">+ 自身破绽削弱 -20%</button>
-                </div>
-              </div>
-              <div id="potencyList"></div>
-            </div>
-          </div>
-
-          <!-- SubTab 4: 持续/被动触发器与修改器 -->
-          <div id="paneSubHooks" style="display:none;">
-            <div class="box">
-              <div class="box-title">
-                <span>持续 / 被动属性与 Buff 增益修改器（支持勾选「放入牌组即被动生效」）</span>
-                <div class="inline">
-                  <button class="sm primary" onclick="addModifier('tipo', 16, 1)">+ 加体魄额外 +1</button>
-                  <button class="sm primary" onclick="addModifier('buff', 16, 1)">+ 加气势额外 +1</button>
-                  <button class="sm" onclick="addModifier('buff', 645, 1)">+ 加木刺额外 +1</button>
-                  <button class="sm" onclick="addModifier('buff', 6, 1)">+ 其他属性/Buff 修改器</button>
-                </div>
-              </div>
-              <div id="modifierList"></div>
-            </div>
-
-            <div class="box">
-              <div class="box-title">
-                <span>持续 / 被动触发钩子（每回合开始/结束、受伤、击伤、己方/敌方出牌后）</span>
-                <button class="sm ok" onclick="addTrigger()">+ 添加触发器</button>
-              </div>
-              <div id="triggerList"></div>
-            </div>
-          </div>
-
-          <!-- 卡面描述与富文本工具栏 -->
+          <!-- 卡面描述（紧凑富文本工具栏） -->
           <div class="box">
             <div class="box-title">
               <span>当前星级卡面描述</span>
-              <label class="inline" style="font-weight:400;font-size:12px;cursor:pointer;" title="自动为攻、灵气、剑意数值按官方色着色；防御数值默认不自动染色（如需染色可用 {防:5} 或自定义色）">
-                <input id="chkAutoColorNum" type="checkbox" onchange="onAutoColorToggle()" />
-                <span>自动按官方色染攻/灵/剑数值</span>
-              </label>
+              <div class="inline">
+                <button id="btnColorTool" class="xs" onclick="toggleColorTool()">🎨 自定义彩字</button>
+                <label class="inline" style="cursor:pointer;font-size:12px;font-weight:400;">
+                  <input id="chkAutoColor" type="checkbox" onchange="onFieldChange()" /> 自动染攻/灵/剑意数值
+                </label>
+              </div>
             </div>
             <div class="rich-toolbar">
-              <button class="sm" onclick="insertDescSnippet('[消耗]')"><span class="chip-dot" style="background:#B21D81"></span>[消耗]</button>
-              <button class="sm" onclick="insertDescSnippet('[持续]')"><span class="chip-dot" style="background:#B21D81"></span>[持续]</button>
-              <button class="sm" onclick="insertDescSnippet('[耗尽]')"><span class="chip-dot" style="background:#B21D81"></span>[耗尽]</button>
-              <button class="sm" onclick="insertDescSnippet('[击伤]')"><span class="chip-dot" style="background:#9D1022"></span>[击伤]</button>
-              <button class="sm" onclick="insertDescSnippet('[再次行动]')"><span class="chip-dot" style="background:#378E89"></span>[再次行动]</button>
-              <button class="sm" onclick="insertDescSnippet('[成长]')"><span class="chip-dot" style="background:#527E1D"></span>[成长]</button>
-              <button class="sm" onclick="insertDescSnippet('[先机]')">[先机]</button>
-              <button class="sm" onclick="insertDescSnippet('[后招]')">[后招]</button>
-              <button class="sm" onclick="insertDescSnippet('[蓄灵]')">[蓄灵]</button>
-              <button class="sm" onclick="insertDescSnippet('[被动]')">[被动]</button>
+              <button class="xs" onclick="insertToken('[消耗]')"><span class="chip-dot" style="background:#B21D81"></span>[消耗]</button>
+              <button class="xs" onclick="insertToken('[持续]')"><span class="chip-dot" style="background:#B21D81"></span>[持续]</button>
+              <button class="xs" onclick="insertToken('[耗尽]')"><span class="chip-dot" style="background:#B21D81"></span>[耗尽]</button>
+              <button class="xs" onclick="insertToken('[击伤]')"><span class="chip-dot" style="background:#B21D81"></span>[击伤]</button>
+              <button class="xs" onclick="insertToken('[再次行动]')"><span class="chip-dot" style="background:#B21D81"></span>[再动]</button>
+              <button class="xs" onclick="insertToken('[成长]')"><span class="chip-dot" style="background:#2A8F4A"></span>[成长]</button>
+              <button class="xs" onclick="insertToken('[先机]')">[先机]</button>
+              <button class="xs" onclick="insertToken('[后招]')">[后招]</button>
+              <button class="xs btn-bold-wrap" onclick="wrapSelectionBold()">[加粗] Ctrl+B</button>
             </div>
-            <div class="rich-toolbar">
-              <button class="sm btn-bold-wrap" onclick="wrapOrInsertBold()" title="选中文字点此或按 Ctrl+B 一键包上 [文字] 加粗（已包裹则取消）">[加粗] Ctrl+B</button>
-              <button class="sm" onclick="insertDescSnippet('{攻:5}攻')">{攻:5}攻</button>
-              <button class="sm" onclick="insertDescSnippet('{防:5}防')">{防:5}防</button>
-              <button class="sm" onclick="insertDescSnippet('{灵:1}灵气')">{灵:1}灵气</button>
-              <button class="sm" onclick="insertDescSnippet('{剑:2}剑意')">{剑:2}剑意</button>
-            </div>
-            <div class="color-tool">
+            <div id="colorToolPanel" class="color-tool" style="display:none;">
               <div class="color-tool-row">
-                <input id="customColorPicker" class="color-picker-input" type="color" value="#9D1022" title="选择任意自定义颜色" oninput="onCustomColorPick(this.value)" />
-                <input id="customColorHex" class="color-hex-input" type="text" value="#9D1022" maxlength="9" title="十六进制色码（支持 #RGB / #RGBA / #RRGGBB / #RRGGBBAA）" oninput="onCustomColorHexInput(this.value)" />
-                <button class="sm" style="flex:1" onclick="wrapOrInsertCustomColor(false)">套用彩字</button>
-                <button class="sm primary" style="flex:1" onclick="wrapOrInsertCustomColor(true)">加粗彩词条</button>
-              </div>
-              <div id="colorSwatches" class="swatch-row">
-                <span style="font-size:11px;color:var(--muted);margin-right:2px;">快捷色：</span>
-                <button type="button" class="swatch-btn active" data-hex="#9D1022" style="background:#9D1022" title="攻 / 击伤红 (#9D1022)" onclick="selectCustomColor('#9D1022')"></button>
-                <button type="button" class="swatch-btn" data-hex="#CF3521" style="background:#CF3521" title="剑意朱红 (#CF3521)" onclick="selectCustomColor('#CF3521')"></button>
-                <button type="button" class="swatch-btn" data-hex="#B21D81" style="background:#B21D81" title="消耗 / 持续 / 耗尽紫 (#B21D81)" onclick="selectCustomColor('#B21D81')"></button>
-                <button type="button" class="swatch-btn" data-hex="#378E89" style="background:#378E89" title="再次行动青 (#378E89)" onclick="selectCustomColor('#378E89')"></button>
-                <button type="button" class="swatch-btn" data-hex="#527E1D" style="background:#527E1D" title="成长绿 (#527E1D)" onclick="selectCustomColor('#527E1D')"></button>
-                <button type="button" class="swatch-btn" data-hex="#1E7B24" style="background:#1E7B24" title="词缀翠绿 (#1E7B24)" onclick="selectCustomColor('#1E7B24')"></button>
-                <button type="button" class="swatch-btn" data-hex="#2C81BF" style="background:#2C81BF" title="灵气蓝 (#2C81BF)" onclick="selectCustomColor('#2C81BF')"></button>
-                <button type="button" class="swatch-btn" data-hex="#9A6212" style="background:#9A6212" title="防御金棕 (#9A6212)" onclick="selectCustomColor('#9A6212')"></button>
-                <button type="button" class="swatch-btn" data-hex="#6A3AB2" style="background:#6A3AB2" title="秘法紫 (#6A3AB2)" onclick="selectCustomColor('#6A3AB2')"></button>
-                <button type="button" class="swatch-btn" data-hex="#2B221B" style="background:#2B221B" title="羊皮纸墨黑 (#2B221B)" onclick="selectCustomColor('#2B221B')"></button>
+                <input id="inpCustomColor" class="color-picker-input" type="color" value="#9D1022" />
+                <input id="inpCustomColorHex" class="color-hex-input" type="text" value="#9D1022" maxlength="7" />
+                <button class="xs" onclick="applyCustomColorWrap(false)">套用彩字</button>
+                <button class="xs primary" onclick="applyCustomColorWrap(true)">加粗彩词条</button>
+                <div id="colorSwatchRow" class="inline"></div>
               </div>
             </div>
-            <textarea id="starDescEditor" rows="3" style="width:100%;resize:vertical;" placeholder="例如：{攻:5}攻，6防&#10;[#CF3521:自定义机制]：获得{#2C81BF:2}点灵气&#10;[耗尽]" oninput="onStarDescInput()" onkeydown="onStarDescKeydown(event)"></textarea>
-            <div class="muted" style="margin-top:4px;line-height:1.5;">
-              官方词条：<code>[消耗]</code> <code>[持续]</code> <code>[耗尽]</code> <code>[击伤]</code> <code>[再次行动]</code> <code>[成长]</code>；任意加粗：选中文字点 <b>[加粗]</b> 或 <code>Ctrl+B</code>；自定义色：<code>[#色码:加粗词条]</code> / <code>{#色码:彩字}</code>（防御数值默认不自动染色）。
-            </div>
+            <textarea id="txtStarDesc" rows="3" style="width:100%;resize:vertical;" oninput="onDescInput()" onkeydown="onDescKeyDown(event)"></textarea>
           </div>
         </div>
 
-        <!-- Tab 2: 卡面外观与立绘 -->
-        <div id="paneVisual" style="display:none;">
+        <!-- Tab 2: 卡面外观与两卡融合（完整对齐 CardDiy v0.5.0） -->
+        <div id="tabVisual" style="display:none;">
           <div class="box">
-            <div class="box-title"><span>基础属性（与 CardDiy v4 100% 互通）</span></div>
+            <div class="box-title">基础卡面属性</div>
             <div class="grid3">
+              <div class="field"><label>卡名（卡面竖排显示前 6 字）</label><input id="inpName" type="text" maxlength="32" oninput="onFieldChange()" /></div>
               <div class="field">
-                <label>卡名（含云剑/狂剑/崩拳/五行灵名可触发原生联动）</label>
-                <input id="visName" type="text" maxlength="32" />
+                <label>卡面样式</label>
+                <select id="selCardKind" onchange="onCardKindChange()">
+                  <option value="Normal">普通卡牌</option>
+                  <option value="Dream">梦境卡（DreamCardUI）</option>
+                </select>
               </div>
+              <div class="field"><label>作者署名</label><input id="inpAuthor" type="text" maxlength="24" oninput="onFieldChange()" /></div>
               <div class="field">
                 <label>境界</label>
-                <select id="visRealm" onchange="onVisualChange()">
-                  <option value="LianQi">炼气</option>
-                  <option value="ZhuJi">筑基</option>
-                  <option value="JinDan">金丹</option>
-                  <option value="YuanYing">元婴</option>
-                  <option value="HuaShen">化神</option>
-                  <option value="FanXu">返虚</option>
+                <select id="selRealm" onchange="onFieldChange()">
+                  <option value="LianQi">炼气</option><option value="ZhuJi">筑基</option><option value="JinDan">金丹</option>
+                  <option value="YuanYing">元婴</option><option value="HuaShen">化神</option><option value="FanXu">返虚</option>
                 </select>
               </div>
               <div class="field">
                 <label>门派</label>
-                <select id="visSect" onchange="onVisualChange()">
-                  <option value="None">无门派</option>
-                  <option value="YunLingJianZong">云灵剑宗</option>
-                  <option value="QiXingGe">七星阁</option>
-                  <option value="WuXingDaoMeng">五行道盟</option>
-                  <option value="DuanXuanZong">锻玄宗</option>
+                <select id="selSect" onchange="onFieldChange()">
+                  <option value="None">无门派</option><option value="YunLingJianZong">云灵剑宗</option>
+                  <option value="QiXingGe">七星阁</option><option value="WuXingDaoMeng">五行道盟</option><option value="DuanXuanZong">锻玄宗</option>
                 </select>
               </div>
               <div class="field">
                 <label>副职</label>
-                <select id="visCareer" onchange="onVisualChange()">
-                  <option value="None">无副职</option>
-                  <option value="LianDanShi">炼丹师</option>
-                  <option value="FuZhouShi">符咒师</option>
-                  <option value="QinShi">琴师</option>
-                  <option value="HuaShi">画师</option>
-                  <option value="ZhenFaShi">阵法师</option>
-                  <option value="LingZhiShi">灵植师</option>
-                  <option value="MingLiShi">命理师</option>
+                <select id="selCareer" onchange="onFieldChange()">
+                  <option value="None">无副职</option><option value="LianDanShi">炼丹师</option><option value="FuZhouShi">符咒师</option>
+                  <option value="QinShi">琴师</option><option value="HuaShi">画师</option><option value="ZhenFaShi">阵法师</option>
+                  <option value="LingZhiShi">灵植师</option><option value="MingLiShi">命理师</option>
                 </select>
               </div>
               <div class="field">
-                <label>外观子类别</label>
-                <select id="visSubcat" onchange="onVisualChange()">
-                  <option value="None">常规</option>
-                  <option value="JiYuan">机缘</option>
-                  <option value="Artifact">法宝</option>
-                  <option value="Pet">灵宠</option>
-                  <option value="MiShu">秘术</option>
-                  <option value="Growth">成长</option>
-                  <option value="Dream">梦境</option>
+                <label>品质与流光</label>
+                <select id="selQuality" onchange="onFieldChange()">
+                  <option value="Normal">普通</option><option value="NengPin">能品（边框流光）</option>
+                  <option value="YiPin">逸品（边框+全卡流光）</option><option value="XianPin">仙品（仙品流光）</option><option value="YiHua">异画（异画流光）</option>
                 </select>
               </div>
               <div class="field">
-                <label>皮肤品质流光（局内实时生效）</label>
-                <select id="visQuality" onchange="onVisualChange()">
-                  <option value="Normal">普通</option>
-                  <option value="NengPin">能品（边框流光）</option>
-                  <option value="YiPin">逸品（边框+全卡流光）</option>
-                  <option value="XianPin">仙品（强效流光）</option>
-                  <option value="YiHua">异画（水墨银边流光）</option>
+                <label>外观子类</label>
+                <select id="selSubcat" onchange="onFieldChange()">
+                  <option value="None">常规</option><option value="JiYuan">机缘</option><option value="Artifact">法宝</option>
+                  <option value="Pet">灵宠</option><option value="MiShu">秘术</option><option value="Growth">成长</option><option value="Dream">梦境</option>
                 </select>
               </div>
-            </div>
-            <div class="grid2" style="margin-top:8px;">
-              <div class="field">
-                <label>作者署名</label>
-                <input id="visAuthor" type="text" maxlength="24" onchange="onVisualChange()" />
-              </div>
-              <div class="field">
-                <label>备注</label>
-                <input id="visNotes" type="text" maxlength="80" onchange="onVisualChange()" />
-              </div>
+              <div class="field"><label>备注</label><input id="inpNotes" type="text" oninput="onFieldChange()" /></div>
             </div>
           </div>
 
           <div class="box">
             <div class="box-title">
-              <span>共享自定义 PNG 立绘（CardDiy/Images/）</span>
+              <span>🔀 两卡融合（同步 CardDiy v0.5.0 原生斜切双立绘）</span>
               <div class="inline">
-                <input id="imgFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" style="display:none" onchange="onUploadImageFile(this)" />
-                <button class="sm primary" onclick="document.getElementById('imgFileInput').click()">上传新图片到 CardDiy/Images/</button>
-                <button class="sm" onclick="clearCustomArt()">清除自定义图</button>
+                <label class="inline" style="cursor:pointer;font-weight:400;"><input id="chkFusion" type="checkbox" onchange="onFusionToggle()" /> 开启两卡融合</label>
+                <button id="btnSwapFusion" class="xs purple" style="display:none;" onclick="swapFusionArts()">⇄ 对调 A↔B</button>
+                <button id="btnResetSplit" class="xs" style="display:none;" onclick="resetFusionSplit()">↺ 重置斜切</button>
               </div>
             </div>
-            <div class="grid2">
-              <div class="field">
-                <label>已托管 PNG 立绘</label>
-                <select id="visArtImage" onchange="onVisualChange()"></select>
-              </div>
-              <div class="field">
-                <label>原版回退立绘 ID（ArtCardId）</label>
-                <input id="visArtCardId" type="number" min="0" onchange="onVisualChange()" />
-              </div>
-            </div>
-            <div class="grid3" style="margin-top:8px;">
-              <div class="field">
-                <label>立绘缩放：<span id="lblScale">1.0</span></label>
-                <input id="visScale" type="range" min="0.25" max="3.0" step="0.05" value="1" oninput="onTransformInput()" />
-              </div>
-              <div class="field">
-                <label>水平偏移 X：<span id="lblOffX">0</span></label>
-                <input id="visOffX" type="range" min="-200" max="200" step="2" value="0" oninput="onTransformInput()" />
-              </div>
-              <div class="field">
-                <label>垂直偏移 Y：<span id="lblOffY">0</span></label>
-                <input id="visOffY" type="range" min="-200" max="200" step="2" value="0" oninput="onTransformInput()" />
+            <div id="fusionControls" style="display:none;margin-bottom:8px;">
+              <div class="grid2">
+                <div class="field">
+                  <label>斜切角度 (-90° ~ 90°，默认 20°)：<b id="lblSplitAngle">20°</b></label>
+                  <input id="inpSplitAngle" type="range" min="-90" max="90" step="1" value="20" oninput="onFusionSlider()" />
+                </div>
+                <div class="field">
+                  <label>切线偏移 (-50% ~ 50%，0 居中)：<b id="lblSplitOffset">0%</b></label>
+                  <input id="inpSplitOffset" type="range" min="-50" max="50" step="1" value="0" oninput="onFusionSlider()" />
+                </div>
               </div>
             </div>
-          </div>
-
-          <div class="box">
-            <div class="box-title"><span>搜索原版卡牌并套用立绘</span></div>
-            <div class="inline">
-              <input id="officialSearch" type="text" placeholder="输入原版卡名 / 门派 / ID 回车搜索…" style="flex:1" onkeydown="if(event.key==='Enter')searchOfficial()" />
-              <button class="sm" onclick="searchOfficial()">搜索</button>
-            </div>
-            <div id="officialList" class="official-list"></div>
+            <div id="artSlotAContainer"></div>
+            <div id="artSlotBContainer" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);"></div>
+            <input id="fileImgA" type="file" accept=".png,image/png" style="display:none" onchange="onUploadPngFile(this,'a')" />
+            <input id="fileImgB" type="file" accept=".png,image/png" style="display:none" onchange="onUploadPngFile(this,'b')" />
           </div>
         </div>
       </div>
     </div>
 
-    <!-- 右栏：真机 1:1 离屏预览与一键操作 -->
+    <!-- 右栏：真机 1:1 预览与快捷操作 -->
     <div class="col">
       <div class="col-head">
-        <span style="font-weight:700;">真机 1:1 预览（CardDiy 引擎）</span>
+        <span style="font-weight:700;color:var(--accent);">真机 1:1 预览</span>
         <div class="spacer"></div>
-        <label class="inline" style="font-size:12px;cursor:pointer;">
-          <input id="chkTrio" type="checkbox" onchange="requestPreview()" />
-          <span>三连图</span>
-        </label>
-        <button class="sm" onclick="requestPreview()">刷新</button>
+        <label class="inline" style="cursor:pointer;font-size:12px;"><input id="chkTrio" type="checkbox" onchange="requestPreview()" /> 三连图</label>
+        <button class="xs" onclick="requestPreview()">刷新</button>
       </div>
       <div class="col-body">
-        <div id="previewStage" class="preview-stage">
-          <div class="preview-empty">点击「保存并热刷新」或「刷新」<br/>由前置 CardDiy 真机渲染 1:1 卡面</div>
-        </div>
-        <div id="previewWarn" class="muted" style="margin-top:6px;min-height:18px;"></div>
-
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
-          <button class="primary" style="padding:9px;font-size:14px;" onclick="saveCard(true)">💾 保存并热刷新到练习场（Ctrl+S）</button>
+        <div id="previewStage" class="preview-stage"><div class="preview-empty">等待真机预览…</div></div>
+        <div id="previewWarn" class="muted" style="margin-top:5px;color:var(--warn);"></div>
+        <div style="display:flex;flex-direction:column;gap:7px;margin-top:9px;">
+          <button class="primary" style="padding:9px;" onclick="saveCurrent(true)">💾 保存并热刷新到练习场 (Ctrl+S)</button>
           <div class="grid3">
-            <button class="ok" onclick="saveAndDeal(1)">发 1 级</button>
-            <button class="ok" onclick="saveAndDeal(2)">发 2 级</button>
-            <button class="ok" onclick="saveAndDeal(3)">发 3 级</button>
+            <button class="ok sm" onclick="dealCurrent(1)">发 1 级</button>
+            <button class="ok sm" onclick="dealCurrent(2)">发 2 级</button>
+            <button class="ok sm" onclick="dealCurrent(3)">发 3 级</button>
           </div>
           <div class="grid2">
-            <button class="sm" onclick="exportToCardDiyFolder('selected')">导出单卡到 CardDiy/</button>
-            <button class="sm" onclick="exportToCardDiyFolder('all')">导出全库到 CardDiy/</button>
+            <button class="sm" onclick="exportToCardDiyFolder('selected')">导出单卡到 CardDiy</button>
+            <button class="sm" onclick="exportToCardDiyFolder('all')">导出全库到 CardDiy</button>
           </div>
-          <div class="muted" style="line-height:1.6;">
-            • 练习场顶栏右侧点「自定义图鉴」即可发牌，双击预览严格按 1/2/3 级顺序展示。<br/>
-            • 灵植/炼化牌在备战阶段拖入炼化后，自动对当前编辑方本场开局生效。<br/>
-            • 数值支持可视化双源加减乘除与自定义四则公式（支持全部 817 种原版 Buff ID）。<br/>
-            • 退出练习场回大厅后自定义牌与炼化状态自动卸载，不影响正常对局。
-          </div>
+        </div>
+        <div class="muted" style="margin-top:10px;line-height:1.65;">
+          • 点「✨ 套用模板库」可一键生成常见机制再微调。<br/>
+          • 持续牌对特定牌加成请直接到「持续 / 特定牌联动」添加「使用特定牌时」。<br/>
+          • 自成长/狂剑次数：在攻击数值或段数点「⚡ 缩放/高级」选「用过关键词牌次数」或「本牌成长值」。<br/>
+          • 内伤重复两次：选原生 Buff <code>内伤多触发 (590)</code>，局内直接显示原生图标。
         </div>
       </div>
     </div>
   </div>
 </div>
 
-<!-- 导入导出 JSON 弹窗 -->
-<div id="jsonModal" class="modal-bg">
+<!-- 模板库弹窗 -->
+<div id="tplModal" class="modal-bg" onclick="if(event.target===this)closeModal('tplModal')">
   <div class="modal">
     <div class="modal-head">
-      <span>导入 / 导出 JSON（双向兼容 CardDiy v4 + v3 战斗效果）</span>
-      <button class="sm" onclick="closeJsonModal()">关闭</button>
+      <span>✨ 机制模板库（一键生成可微调积木）</span>
+      <button class="xs" onclick="closeModal('tplModal')">关闭</button>
     </div>
     <div class="modal-body">
       <div class="inline" style="margin-bottom:8px;">
-        <button class="sm" onclick="loadExportJson('selected')">生成当前单卡 JSON</button>
-        <button class="sm" onclick="loadExportJson('all')">生成全卡库 JSON</button>
-        <button class="sm primary" onclick="copyJsonBox()">复制 JSON</button>
-        <button class="sm" onclick="downloadJsonBox()">下载 .json 文件</button>
-        <input id="jsonFileInput" type="file" accept=".json,application/json" style="display:none" onchange="onLoadJsonFile(this)" />
-        <button class="sm blue" onclick="document.getElementById('jsonFileInput').click()">从本地文件读取…</button>
+        <button class="xs on-pill" id="tplCatAll" onclick="renderTemplateModal('all')">全部</button>
+        <button class="xs" id="tplCatAtk" onclick="renderTemplateModal('atk')">攻击 / 成长</button>
+        <button class="xs" id="tplCatSus" onclick="renderTemplateModal('sus')">持续 / 特定牌联动</button>
+        <button class="xs" id="tplCatCtrl" onclick="renderTemplateModal('ctrl')">跳格 / 内伤 / 控制</button>
+        <button class="xs" id="tplCatSpec" onclick="renderTemplateModal('spec')">开局 / 炼化 / 活动</button>
       </div>
-      <textarea id="jsonText" rows="15" style="width:100%;font-family:Consolas,monospace;font-size:12px;" placeholder="粘贴单卡或卡包 JSON（支持 CardDiy 导出的纯卡面 JSON，或含战斗效果的完整 JSON）…"></textarea>
+      <div id="tplGrid" class="tpl-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- JSON 导入导出弹窗 -->
+<div id="jsonModal" class="modal-bg" onclick="if(event.target===this)closeModal('jsonModal')">
+  <div class="modal">
+    <div class="modal-head"><span>导入 / 导出 JSON（与 CardDiy v0.5.0 双向兼容）</span><button class="xs" onclick="closeModal('jsonModal')">关闭</button></div>
+    <div class="modal-body">
+      <div class="inline" style="margin-bottom:8px;">
+        <button class="sm" onclick="loadExportJson('selected')">载入当前卡 JSON</button>
+        <button class="sm" onclick="loadExportJson('all')">载入全库 JSON</button>
+        <button class="sm blue" onclick="copyJsonBox()">复制 JSON</button>
+      </div>
+      <textarea id="txtJsonBox" rows="15" style="width:100%;font-family:Consolas,monospace;font-size:12px;"></textarea>
     </div>
     <div class="modal-foot">
-      <button class="sm ok" onclick="doImportJson(false)">追加导入到卡库</button>
-      <button class="sm danger" onclick="doImportJson(true)">覆盖替换当前卡库</button>
-      <button class="sm" onclick="closeJsonModal()">取消</button>
+      <label class="inline" style="margin-right:auto;cursor:pointer;"><input id="chkImportReplace" type="checkbox" /> 覆盖清空现有卡库</label>
+      <button class="primary" onclick="doImportJson()">导入此 JSON</button>
     </div>
   </div>
 </div>
 
 <div id="toast" class="toast"></div>
 
-<script>
-const TOKEN = new URLSearchParams(location.search).get('token') || '';
-let STATE = { cards: [], selectedIndex: -1, arena: {}, cardDiy: {}, images: [], buffs: [] };
-let CUR_TAB = 'effects';
-let CUR_SUBTAB = 'play';
-let CUR_STAR = 1;
-let DIRTY = false;
-let IME_COMPOSING = false;
-let PREVIEW_TIMER = null;
-const OPEN_FORMULA = {};
-const OPEN_TERM2 = {};
-
-const ACTION_OPTIONS = [
-  ['attack', '⚔️ 攻击'],
-  ['def', '🛡️ 加防'],
-  ['anima', '💧 增减灵气'],
-  ['buff', '✨ 增减 Buff/木刺/负面'],
-  ['transfer_buff', '🔄 转移/夺取 Buff 与负面'],
-  ['tipo', '💪 增减体魄'],
-  ['max_tipo', '🏋️ 增减体魄上限'],
-  ['heal', '💚 恢复生命'],
-  ['direct_damage', '🩸 穿透直伤/自损'],
-  ['max_hp', '❤️ 增减生命上限'],
-  ['skip_turn', '🌌 停止回合（定魂/无法行动）'],
-  ['skip_next_card', '⏭️ 跳过敌/己下一张牌'],
-  ['action_again', '⚡ 触发再次行动'],
-  ['action_again_cap', '🐉 增减再动次数上限（龙）'],
-  ['debuff_potency', '📉 虚弱/破绽效果增减 %'],
-  ['enchant_next', '🪄 下张牌/崩拳连附魔'],
-  ['enchant_next_attack', '🗡️ 下一次攻击附带效果'],
-  ['spend', '☯️ 消耗资源/卦象分支'],
-  ['repeat', '🔁 重复 N 次块'],
-  ['halve_debuffs', '🐯 所有负面状态减半'],
-  ['cleanse_debuff', '🌿 清除负面状态'],
-  ['remove_buff', '🧹 移除指定 Buff'],
-  ['reverse_order', '🔃 反转出牌顺序'],
-  ['swap_cards', '🔀 交换两格卡牌位置'],
-  ['growth', '🌱 本牌成长 +N'],
-  ['add_xingwei', '⭐ 当前格变星位'],
-  ['upgrade_deck_card', '⬆️ 临时升级牌组'],
-  ['if', '❓ 条件分支 IF/ELSE']
-];
-
-const ARITH_OPTIONS = [
-  ['+', '+ (加)'],
-  ['-', '- (减)'],
-  ['*', '× (乘)'],
-  ['/', '÷ (除)']
-];
-
-const SCALE_OPTIONS = [
-  ['none', '固定值（不缩放）'],
-  ['self_buff', '自身单一 Buff/负面层数'],
-  ['enemy_buff', '敌方单一 Buff/负面层数'],
-  ['self_debuff_count', '自身所有负面总层数'],
-  ['enemy_debuff_count', '敌方所有负面总层数'],
-  ['self_debuff_types', '自身负面种类数 (0~6)'],
-  ['enemy_debuff_types', '敌方负面种类数 (0~6)'],
-  ['both_debuff_count', '双方负面总层数之和'],
-  ['self_tipo', '自身体魄'],
-  ['self_tipo_max', '自身体魄上限'],
-  ['enemy_tipo', '敌方体魄'],
-  ['tipo_diff', '双方体魄差值'],
-  ['self_anima', '自身灵气'],
-  ['enemy_anima', '敌方灵气'],
-  ['self_def', '自身防御'],
-  ['enemy_def', '敌方防御'],
-  ['max_hp_diff', '双方生命上限差值'],
-  ['hp_diff', '双方当前生命差值'],
-  ['self_hp', '自身当前生命'],
-  ['enemy_hp', '敌方当前生命'],
-  ['self_max_hp', '自身生命上限'],
-  ['enemy_max_hp', '敌方生命上限'],
-  ['self_lost_hp', '自身已损生命'],
-  ['enemy_lost_hp', '敌方已损生命'],
-  ['wuxing_active_count', '已激活五行种类数'],
-  ['self_zongzi_count', '自身粽子状态数'],
-  ['enemy_zongzi_count', '敌方粽子状态数'],
-  ['slot_index', '当前格号 (1~8)'],
-  ['turn_number', '当前回合数'],
-  ['last_delta', '上次消耗/转移/减半/伤害值'],
-  ['growth', '本牌本场[成长]值'],
-  ['play_count', '本场已打出本牌次数']
-];
-
-const COND_OPTIONS = [
-  ['xianji', '⚡ 先机（本牌首次打出）'],
-  ['xianshou', '🥇 先手（我方先行动）'],
-  ['houzhao', '🔁 后招（非首次打出/直接触发）'],
-  ['slot_odd', '1️⃣ 奇数格（第 1/3/5/7 格）'],
-  ['slot_even', '2️⃣ 偶数格（第 2/4/6/8 格）'],
-  ['slot_index_cmp', '🔢 指定格号比较 (1~8)'],
-  ['turn_cmp', '🕒 回合数比较'],
-  ['neighbor_name', '🔗 上/下一格牌名含关键词'],
-  ['lianyun', '☁️ 云剑连云（上一张为云剑）'],
-  ['xingwei', '⭐ 当前格为星位'],
-  ['wounded', '🩸 击伤（本牌攻击造成实际掉血）'],
-  ['wuxing_active', '☯️ 已激活指定五行'],
-  ['last_delta_cmp', '📊 上次消耗/转移/变动值比较'],
-  ['self_buff_cmp', '✨ 自身单一 Buff/负面层数比较'],
-  ['enemy_buff_cmp', '💀 敌方单一 Buff/负面层数比较'],
-  ['self_stat_cmp', '📈 自身属性/全部负面比较'],
-  ['enemy_stat_cmp', '📉 敌方属性/全部负面比较'],
-  ['gua_chance', '🎲 随机/卦象概率检定 (%)']
-];
-
-const STAT_OPTIONS = [
-  ['hp', '当前生命'],
-  ['hp_pct', '生命百分比 (%)'],
-  ['max_hp', '生命上限'],
-  ['def', '防御'],
-  ['anima', '灵气'],
-  ['tipo', '体魄'],
-  ['tipo_max', '体魄上限'],
-  ['max_hp_diff', '双方生命上限差'],
-  ['tipo_diff', '双方体魄差'],
-  ['debuff_count', '所有负面总层数'],
-  ['debuff_types', '所有负面种类数 (0~6)'],
-  ['wuxing_count', '已激活五行数'],
-  ['zongzi_count', '粽子状态数']
-];
-
-const SPEND_RES_OPTIONS = [
-  ['buff', '指定 Buff（卦象/剑意/气势/木刺等）'],
-  ['anima', '灵气'],
-  ['tipo', '体魄'],
-  ['hp', '生命'],
-  ['def', '防御']
-];
-
-const SPEND_MODE_OPTIONS = [
-  ['exact', '精确消耗 N 点（不足走否则）'],
-  ['upto', '消耗全部或至多 N 点（N=0为全部）']
-];
-
-const TRANSFER_MODE_OPTIONS = [
-  ['specific', '指定单一 Buff/负面（数量0=全部）'],
-  ['one_debuff', '转移 N 层任意负面状态'],
-  ['all_debuffs', '转移全部负面状态']
-];
-
-const TIMING_OPTIONS = [
-  ['turn_start', '每回合开始时'],
-  ['turn_end', '每回合结束时'],
-  ['on_hit', '每次受到伤害时'],
-  ['on_wound', '每次[击伤]对手时'],
-  ['after_card', '己方每次出牌后'],
-  ['enemy_after_card', '敌方每次出牌后']
-];
-
-const MOD_TARGET_OPTIONS = [
-  ['tipo', '每次增加[体魄]'],
-  ['buff', '每次增加指定 Buff'],
-  ['def', '每次增加防御'],
-  ['anima', '每次增加灵气'],
-  ['max_hp', '每次增加生命上限']
-];
-
-const REPLACE_SRC_OPTIONS = [
-  ['buff', '获得指定 Buff 时'],
-  ['def', '获得防御时'],
-  ['anima', '获得灵气时'],
-  ['tipo', '增加体魄时'],
-  ['max_hp', '增加生命上限时'],
-  ['debuff_any', '受到任意负面状态时'],
-  ['heal', '恢复生命时'],
-  ['play_card', '打出指定/任意牌时']
-];
-
-const WAIVE_TARGET_OPTIONS = [
-  ['anima', '不消耗灵气'],
-  ['hp', '不消耗生命'],
-  ['all_costs', '不消耗灵气与生命'],
-  ['card_consume', '不消耗 / 不耗尽此牌']
-];
-
-const WUXING_BUFFS = [
-  [0, '任意五行'],
-  [237, '激活金灵'],
-  [238, '激活木灵'],
-  [239, '激活水灵'],
-  [240, '激活火灵'],
-  [241, '激活土灵']
-];
-
-const FORMULA_CHIPS = [
-  ['enemy_debuff', '敌全部负面层数'],
-  ['enemy_debuff_types', '敌负面种类'],
-  ['self_debuff', '己全部负面层数'],
-  ['enemy_neishang', '敌内伤'],
-  ['enemy_xuruo', '敌虚弱'],
-  ['enemy_pozhan', '敌破绽'],
-  ['self_buff(645)', '己木刺'],
-  ['self_tipo', '己体魄'],
-  ['self_jianyi', '己剑意'],
-  ['slot', '当前格号'],
-  ['turn', '回合数'],
-  ['last_delta', '上次变动值'],
-  ['min(a,b)', 'min(a,b)'],
-  ['max(a,b)', 'max(a,b)']
-];
-
-function showToast(msg) {
-  if (!msg) return;
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove('show'), 2800);
-}
-
-async function api(path, body) {
-  const opts = {
-    method: body !== undefined ? 'POST' : 'GET',
-    headers: { 'X-ArenaDiy-Token': TOKEN }
-  };
-  if (body !== undefined) {
-    opts.headers['Content-Type'] = 'application/json; charset=utf-8';
-    opts.body = typeof body === 'string' ? body : JSON.stringify(body);
-  }
-  const resp = await fetch(path, opts);
-  const data = await resp.json();
-  if (!data.ok && data.error) showToast('⚠️ ' + data.error);
-  else if (data.message) showToast(data.message);
-  return data;
-}
-
-function currentCard() {
-  if (STATE.selectedIndex < 0 || STATE.selectedIndex >= STATE.cards.length) return null;
-  return STATE.cards[STATE.selectedIndex];
-}
-
-function makeEmptyPlan() {
-  return {
-    chargeQi: 0,
-    exhaustUses: 0,
-    isLianBengPassThrough: false,
-    isPassiveCard: false,
-    onPlay: [],
-    onOpening: [],
-    onRefine: [],
-    costWaives: [],
-    triggers: [],
-    modifiers: [],
-    replaces: [],
-    potencies: []
-  };
-}
-
-function getStarPlan(card, star) {
-  if (!card.gameplayEffects) {
-    card.gameplayEffects = {
-      effectVersion: 3,
-      autoGenerateDesc: false,
-      nativeSubcategoryOverride: 0,
-      lv1: makeEmptyPlan(),
-      lv2: makeEmptyPlan(),
-      lv3: makeEmptyPlan()
-    };
-  }
-  const key = star === 3 ? 'lv3' : (star === 2 ? 'lv2' : 'lv1');
-  if (!card.gameplayEffects[key]) card.gameplayEffects[key] = makeEmptyPlan();
-  const p = card.gameplayEffects[key];
-  if (typeof p.chargeQi !== 'number') p.chargeQi = 0;
-  if (typeof p.exhaustUses !== 'number') p.exhaustUses = 0;
-  if (!p.onPlay) p.onPlay = [];
-  if (!p.onOpening) p.onOpening = [];
-  if (!p.onRefine) p.onRefine = [];
-  if (!p.costWaives) p.costWaives = [];
-  if (!p.triggers) p.triggers = [];
-  if (!p.modifiers) p.modifiers = [];
-  if (!p.replaces) p.replaces = [];
-  if (!p.potencies) p.potencies = [];
-  return p;
-}
-
-function isPlanEmpty(plan) {
-  if (!plan) return true;
-  return !plan.chargeQi && !plan.exhaustUses && !plan.isLianBengPassThrough && !plan.isPassiveCard
-    && (!plan.onPlay || plan.onPlay.length === 0)
-    && (!plan.onOpening || plan.onOpening.length === 0)
-    && (!plan.onRefine || plan.onRefine.length === 0)
-    && (!plan.costWaives || plan.costWaives.length === 0)
-    && (!plan.triggers || plan.triggers.length === 0)
-    && (!plan.modifiers || plan.modifiers.length === 0)
-    && (!plan.replaces || plan.replaces.length === 0)
-    && (!plan.potencies || plan.potencies.length === 0);
-}
-
-function findFallbackStar(card, star) {
-  const cur = getStarPlan(card, star);
-  if (!isPlanEmpty(cur)) return 0;
-  for (let s = star - 1; s >= 1; s--) {
-    if (!isPlanEmpty(getStarPlan(card, s))) return s;
-  }
-  return 0;
-}
-
-function esc(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-async function loadState(andPreview) {
-  const data = await api('/api/state');
-  if (!data.ok) return;
-  applyServerState(data, andPreview);
-}
-
-function applyServerState(data, andPreview) {
-  STATE.cards = data.cards || [];
-  STATE.selectedIndex = typeof data.selectedIndex === 'number' ? data.selectedIndex : -1;
-  STATE.arena = data.arena || {};
-  STATE.cardDiy = data.cardDiy || {};
-  STATE.images = data.images || [];
-  STATE.buffs = data.buffs || [];
-  DIRTY = false;
-  renderStatusPills();
-  renderLibrary();
-  renderEditor();
-  if (andPreview) schedulePreview(120);
-}
-
-function renderStatusPills() {
-  const ap = document.getElementById('arenaPill');
-  if (STATE.arena.inPlacement) {
-    ap.className = 'pill on';
-    ap.textContent = '练习场备战中 · 编辑方：' + (STATE.arena.editingSide || '我') + ' · 已注入 ' + (STATE.arena.injectedCount || 0) + ' 条';
-  } else if (STATE.arena.inBattle) {
-    ap.className = 'pill on';
-    ap.textContent = '练习场斗法中 · 已注入 ' + (STATE.arena.injectedCount || 0) + ' 条';
-  } else {
-    ap.className = 'pill off';
-    ap.textContent = '未在练习场（进场后自动注入）';
-  }
-
-  const rp = document.getElementById('refinedPill');
-  const rList = STATE.arena.refinedCards || [];
-  if (rList.length > 0) {
-    rp.style.display = 'inline-flex';
-    document.getElementById('refinedPillText').textContent = '🌱 已炼化：' + rList.join('、');
-  } else {
-    rp.style.display = 'none';
-  }
-
-  const cp = document.getElementById('cardDiyPill');
-  if (STATE.cardDiy.loaded) {
-    cp.className = 'pill on';
-    cp.textContent = 'CardDiy 已联机';
-  } else {
-    cp.className = 'pill off';
-    cp.textContent = 'CardDiy 未就绪';
-  }
-}
-
-async function clearArenaRefined() {
-  const data = await api('/api/arena/clear-refined', {});
-  if (data.ok) applyServerState(data, false);
-}
-
-function renderLibrary() {
-  const q = (document.getElementById('libSearch').value || '').trim().toLowerCase();
-  const box = document.getElementById('libList');
-  let html = '';
-  for (let i = 0; i < STATE.cards.length; i++) {
-    const c = STATE.cards[i];
-    const name = c.name || '未命名';
-    const rid = c.runtimeBaseId ? ('#' + c.runtimeBaseId) : '';
-    if (q && name.toLowerCase().indexOf(q) < 0 && rid.indexOf(q) < 0 && (c.id || '').toLowerCase().indexOf(q) < 0) continue;
-    const active = i === STATE.selectedIndex ? ' active' : '';
-    const onBadge = c.enabledInArena !== false ? '<span class="badge ok">已启用</span>' : '<span class="badge off">停用</span>';
-    const linkBadge = c.sourceCardDiyId ? '<span class="badge link">CardDiy</span>' : '';
-    html += '<div class="card-item' + active + '" onclick="selectCard(' + i + ')">'
-      + '<div class="row1"><span class="cname">' + esc(name) + '</span><span>' + linkBadge + ' ' + onBadge + '</span></div>'
-      + '<div class="meta"><span>' + esc(c.realm) + ' · ' + esc(c.cardType) + '</span><span>' + esc(rid) + '</span></div>'
-      + '</div>';
-  }
-  if (!html) html = '<div class="muted" style="padding:12px;text-align:center;">暂无匹配卡牌</div>';
-  box.innerHTML = html;
-}
-
-function switchTab(tab) {
-  CUR_TAB = tab;
-  document.getElementById('tabEffects').classList.toggle('active', tab === 'effects');
-  document.getElementById('tabVisual').classList.toggle('active', tab === 'visual');
-  document.getElementById('paneEffects').style.display = tab === 'effects' ? '' : 'none';
-  document.getElementById('paneVisual').style.display = tab === 'visual' ? '' : 'none';
-}
-
-function switchSubTab(sub) {
-  CUR_SUBTAB = sub;
-  document.getElementById('subTabPlay').classList.toggle('active', sub === 'play');
-  document.getElementById('subTabOpenRefine').classList.toggle('active', sub === 'open_refine');
-  document.getElementById('subTabRules').classList.toggle('active', sub === 'rules');
-  document.getElementById('subTabHooks').classList.toggle('active', sub === 'hooks');
-  document.getElementById('paneSubPlay').style.display = sub === 'play' ? '' : 'none';
-  document.getElementById('paneSubOpenRefine').style.display = sub === 'open_refine' ? '' : 'none';
-  document.getElementById('paneSubRules').style.display = sub === 'rules' ? '' : 'none';
-  document.getElementById('paneSubHooks').style.display = sub === 'hooks' ? '' : 'none';
-}
-
-function switchStar(star) {
-  CUR_STAR = star;
-  for (let s = 1; s <= 3; s++) {
-    document.getElementById('starBtn' + s).classList.toggle('active', s === star);
-  }
-  renderEditor();
-  schedulePreview(80);
-}
-
-function renderEditor() {
-  const c = currentCard();
-  if (!c) {
-    document.getElementById('onPlayList').innerHTML = '<div class="muted">请先新建或选择一张卡牌</div>';
-    document.getElementById('onOpeningList').innerHTML = '';
-    document.getElementById('onRefineList').innerHTML = '';
-    document.getElementById('costWaiveList').innerHTML = '';
-    document.getElementById('replaceList').innerHTML = '';
-    document.getElementById('potencyList').innerHTML = '';
-    document.getElementById('modifierList').innerHTML = '';
-    document.getElementById('triggerList').innerHTML = '';
-    document.getElementById('starFallbackBanner').classList.remove('show');
-    return;
-  }
-
-  document.getElementById('chkEnabled').checked = c.enabledInArena !== false;
-  document.getElementById('runtimeIdBadge').textContent = c.runtimeBaseId ? ('#' + c.runtimeBaseId) : '未分配';
-
-  const plan = getStarPlan(c, CUR_STAR);
-  const g = c.gameplayEffects;
-  document.getElementById('chkAutoDesc').checked = !!g.autoGenerateDesc;
-  document.getElementById('chkAutoColorNum').checked = c.autoColorNumbers !== false;
-
-  const fbStar = findFallbackStar(c, CUR_STAR);
-  const fbBanner = document.getElementById('starFallbackBanner');
-  if (fbStar > 0) {
-    document.getElementById('starFallbackText').textContent =
-      '当前 ' + CUR_STAR + ' 级效果为空：实战将自动回退沿用 ' + fbStar + ' 级已配置效果。';
-    fbBanner.classList.add('show');
-  } else {
-    fbBanner.classList.remove('show');
-  }
-
-  const animaVal = CUR_STAR === 2 ? (c.animaCostLv2 >= 0 ? c.animaCostLv2 : c.animaCost)
-                 : (CUR_STAR === 3 ? (c.animaCostLv3 >= 0 ? c.animaCostLv3 : c.animaCost) : c.animaCost);
-  const hpVal = CUR_STAR === 2 ? (c.hpCostLv2 >= 0 ? c.hpCostLv2 : c.hpCost)
-              : (CUR_STAR === 3 ? (c.hpCostLv3 >= 0 ? c.hpCostLv3 : c.hpCost) : c.hpCost);
-  document.getElementById('effAnimaCost').value = animaVal || 0;
-  document.getElementById('effHpCost').value = hpVal || 0;
-  document.getElementById('effCardType').value = c.cardType || 'Normal';
-  document.getElementById('effActionAgain').checked = !!c.actionAgain;
-  document.getElementById('effChargeQi').value = plan.chargeQi || 0;
-  document.getElementById('effExhaustUses').value = plan.exhaustUses || 0;
-  document.getElementById('effNativeSubcat').value = String(g.nativeSubcategoryOverride || 0);
-  document.getElementById('effLianBeng').checked = !!plan.isLianBengPassThrough;
-  document.getElementById('effPassiveCard').checked = !!plan.isPassiveCard;
-
-  document.getElementById('cntPlay').textContent = String(plan.onPlay.length);
-  document.getElementById('cntOpenRefine').textContent = String(plan.onOpening.length + plan.onRefine.length);
-  document.getElementById('cntRules').textContent = String(plan.costWaives.length + plan.replaces.length + plan.potencies.length);
-  document.getElementById('cntHooks').textContent = String(plan.triggers.length + plan.modifiers.length);
-
-  const descKey = CUR_STAR === 3 ? 'descLv3' : (CUR_STAR === 2 ? 'descLv2' : 'descLv1');
-  const descEl = document.getElementById('starDescEditor');
-  descEl.value = c[descKey] || '';
-  descEl.readOnly = !!g.autoGenerateDesc;
-
-  // 外观页
-  const nameInput = document.getElementById('visName');
-  if (!IME_COMPOSING) nameInput.value = c.name || '';
-  document.getElementById('visRealm').value = c.realm || 'LianQi';
-  document.getElementById('visSect').value = c.sect || 'None';
-  document.getElementById('visCareer').value = c.career || 'None';
-  document.getElementById('visSubcat').value = c.subcategory || 'None';
-  document.getElementById('visQuality').value = c.skinQuality || 'Normal';
-  document.getElementById('visAuthor').value = c.author || '';
-  document.getElementById('visNotes').value = c.notes || '';
-  document.getElementById('visArtCardId').value = c.artCardId || 0;
-
-  const imgSel = document.getElementById('visArtImage');
-  let imgHtml = '<option value="">（不使用自定义图，走原版立绘）</option>';
-  for (const fn of STATE.images) {
-    const sel = fn === (c.artImagePath || '') ? ' selected' : '';
-    imgHtml += '<option value="' + esc(fn) + '"' + sel + '>' + esc(fn) + '</option>';
-  }
-  if (c.artImagePath && STATE.images.indexOf(c.artImagePath) < 0) {
-    imgHtml += '<option value="' + esc(c.artImagePath) + '" selected>' + esc(c.artImagePath) + '（未在目录中）</option>';
-  }
-  imgSel.innerHTML = imgHtml;
-
-  document.getElementById('visScale').value = c.artScale || 1;
-  document.getElementById('visOffX').value = c.artOffsetX || 0;
-  document.getElementById('visOffY').value = c.artOffsetY || 0;
-  document.getElementById('lblScale').textContent = (c.artScale || 1).toFixed(2);
-  document.getElementById('lblOffX').textContent = Math.round(c.artOffsetX || 0);
-  document.getElementById('lblOffY').textContent = Math.round(c.artOffsetY || 0);
-
-  // 各模块列表
-  document.getElementById('onPlayList').innerHTML = renderStepListHtml(plan.onPlay, 'onPlay', 0);
-  document.getElementById('onOpeningList').innerHTML = renderStepListHtml(plan.onOpening, 'onOpening', 0);
-  document.getElementById('onRefineList').innerHTML = renderStepListHtml(plan.onRefine, 'onRefine', 0);
-  renderCostWaivesHtml(plan.costWaives);
-  renderReplacesHtml(plan.replaces);
-  renderPotenciesHtml(plan.potencies);
-  renderModifiersHtml(plan.modifiers);
-  renderTriggersHtml(plan.triggers);
-}
-
-function buildOptions(arr, selected) {
-  return arr.map(([v, label]) => '<option value="' + esc(v) + '"' + (String(v) === String(selected) ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
-}
-
-function buildBuffOptions(selectedId) {
-  const groups = {
-    buff: '正面增益',
-    debuff: '负面与控制状态',
-    wuxing: '五行激活',
-    next_card: '下张牌 / 下次攻击增益',
-    special: '崩拳 / 粽子 / 马牌特色状态',
-    sustain: '原版持续心法'
-  };
-  let html = '';
-  let found = false;
-  for (const cat of Object.keys(groups)) {
-    const items = STATE.buffs.filter(b => b.category === cat);
-    if (!items.length) continue;
-    html += '<optgroup label="' + groups[cat] + '">';
-    for (const b of items) {
-      const sel = Number(selectedId) === b.id;
-      if (sel) found = true;
-      html += '<option value="' + b.id + '"' + (sel ? ' selected' : '') + '>' + esc(b.name) + ' (' + b.id + ')</option>';
-    }
-    html += '</optgroup>';
-  }
-  if (!found && Number(selectedId) > 0) {
-    html += '<option value="' + Number(selectedId) + '" selected>自定义原版 Buff #' + Number(selectedId) + '</option>';
-  }
-  return html;
-}
-
-function renderBuffPicker(selectedId, onChangeExpr) {
-  const idVal = Number(selectedId) || 6;
-  return '<select style="max-width:195px;" onchange="' + onChangeExpr + '">' + buildBuffOptions(idVal) + '</select>'
-    + '<input class="num-xs" type="number" min="1" max="9999999" value="' + idVal + '" title="可直接输入任意原版 Proto.BuffType 数字 ID（支持全部 817 种）" onchange="' + onChangeExpr + '" />';
-}
-
-function renderConditionInlineHtml(cond, setterCallPrefix) {
-  let html = '<select onchange="' + setterCallPrefix + ',\'kind\',this.value)">' + buildOptions(COND_OPTIONS, cond.kind || 'xianji') + '</select>';
-  const k = cond.kind || 'xianji';
-  if (k === 'wuxing_active') {
-    html += '<select onchange="' + setterCallPrefix + ',\'buffId\',Number(this.value))">' + buildOptions(WUXING_BUFFS, cond.buffId || 0) + '</select>';
-  } else if (k === 'self_buff_cmp' || k === 'enemy_buff_cmp') {
-    html += renderBuffPicker(cond.buffId || 6, setterCallPrefix + ',\'buffId\',Number(this.value))');
-    html += '<select onchange="' + setterCallPrefix + ',\'op\',this.value)">' + buildOptions([['>=','>='],['>','>'],['==','=='],['<=','<='],['<','<']], cond.op || '>=') + '</select>';
-    html += '<input class="num-xs" type="number" value="' + (cond.threshold ?? 1) + '" onchange="' + setterCallPrefix + ',\'threshold\',Number(this.value))" />';
-  } else if (k === 'self_stat_cmp' || k === 'enemy_stat_cmp') {
-    html += '<select onchange="' + setterCallPrefix + ',\'stat\',this.value)">' + buildOptions(STAT_OPTIONS, cond.stat || 'hp') + '</select>';
-    html += '<select onchange="' + setterCallPrefix + ',\'op\',this.value)">' + buildOptions([['>=','>='],['>','>'],['==','=='],['<=','<='],['<','<']], cond.op || '>=') + '</select>';
-    html += '<input class="num-xs" type="number" value="' + (cond.threshold ?? 1) + '" onchange="' + setterCallPrefix + ',\'threshold\',Number(this.value))" />';
-  } else if (k === 'last_delta_cmp' || k === 'slot_index_cmp' || k === 'turn_cmp') {
-    html += '<select onchange="' + setterCallPrefix + ',\'op\',this.value)">' + buildOptions([['>=','>='],['>','>'],['==','=='],['<=','<='],['<','<']], cond.op || '>=') + '</select>';
-    html += '<input class="num-xs" type="number" value="' + (cond.threshold ?? 1) + '" onchange="' + setterCallPrefix + ',\'threshold\',Number(this.value))" />';
-  } else if (k === 'neighbor_name') {
-    html += '<select onchange="' + setterCallPrefix + ',\'stat\',this.value)">' + buildOptions([['prev','上一格'],['next','下一格'],['either','任意相邻格']], cond.stat || 'prev') + '</select>';
-    html += '<input type="text" style="width:92px;" placeholder="牌名关键词" value="' + esc(cond.textArg || '') + '" onchange="' + setterCallPrefix + ',\'textArg\',this.value)" />';
-  } else if (k === 'gua_chance') {
-    html += '<span>概率</span><input class="num-xs" type="number" min="1" max="99" value="' + (cond.threshold ?? 50) + '" onchange="' + setterCallPrefix + ',\'threshold\',Number(this.value))" /><span>%</span>';
-  }
-  html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (cond.negate ? 'checked' : '') + ' onchange="' + setterCallPrefix + ',\'negate\',this.checked)" />取反</label>';
-  return html;
-}
-
-function renderScaleSubRow(p, expr, labelText, setterFn) {
-  const sc = (expr && expr.scaleSource) || 'none';
-  const sc2 = (expr && expr.scaleSource2) || 'none';
-  const showT2 = sc2 !== 'none' || !!OPEN_TERM2[p + ':' + setterFn];
-  const showFormula = !!(expr && expr.formula) || !!OPEN_FORMULA[p + ':' + setterFn];
-  const fk = p + ':' + setterFn;
-
-  let html = '<div class="step-sub">';
-  html += '<span class="muted">' + labelText + '：</span>';
-  if (sc !== 'none') {
-    html += '<select style="width:68px;" onchange="' + setterFn + '(\'' + p + '\',\'scaleOp\',this.value)">' + buildOptions(ARITH_OPTIONS, expr.scaleOp || '+') + '</select>';
-  }
-  html += '<select onchange="' + setterFn + '(\'' + p + '\',\'scaleSource\',this.value)">' + buildOptions(SCALE_OPTIONS, sc) + '</select>';
-  if (sc !== 'none') {
-    if (sc === 'self_buff' || sc === 'enemy_buff') {
-      html += renderBuffPicker(expr.scaleBuffId || 6, setterFn + '(\'' + p + '\',\'scaleBuffId\',Number(this.value))');
-    }
-    html += '<span>×</span><input class="num-xs" type="number" value="' + (expr.scaleNumerator ?? 1) + '" onchange="' + setterFn + '(\'' + p + '\',\'scaleNumerator\',Number(this.value))" />';
-    html += '<span>÷</span><input class="num-xs" type="number" min="1" value="' + (expr.scaleDenominator ?? 1) + '" onchange="' + setterFn + '(\'' + p + '\',\'scaleDenominator\',Number(this.value))" />';
-    html += '<span>上限</span><input class="num-xs" type="number" min="0" value="' + (expr.scaleCap ?? 0) + '" title="0为不限" onchange="' + setterFn + '(\'' + p + '\',\'scaleCap\',Number(this.value))" />';
-    if (sc === 'self_buff' || sc === 'enemy_buff' || sc === 'self_anima' || sc === 'enemy_anima' || sc === 'self_def' || sc === 'enemy_def' || sc === 'self_tipo') {
-      html += '<label class="inline"><input type="checkbox" ' + (expr.consumeSource ? 'checked' : '') + ' onchange="' + setterFn + '(\'' + p + '\',\'consumeSource\',this.checked)" />消耗来源</label>';
-    }
-  }
-  html += '<button class="xs" onclick="toggleTerm2(\'' + fk + '\')" title="再叠加第二个来源并自由选择 + - × ÷">' + (showT2 ? '隐藏项2' : '+双源四则') + '</button>';
-  html += '<button class="xs blue" onclick="toggleFormulaBox(\'' + fk + '\')" title="支持完整 + - * / % 括号、min/max 与单一/全部负面计数变量">' + (showFormula ? '收起公式' : '🧮自定义公式') + '</button>';
-  html += '</div>';
-
-  if (showT2) {
-    html += '<div class="step-sub" style="margin-top:4px;border-left:2px solid var(--accent);">';
-    html += '<span class="muted">第二项：</span>';
-    html += '<select style="width:68px;" onchange="' + setterFn + '(\'' + p + '\',\'scaleOp2\',this.value)">' + buildOptions(ARITH_OPTIONS, expr.scaleOp2 || '+') + '</select>';
-    html += '<select onchange="' + setterFn + '(\'' + p + '\',\'scaleSource2\',this.value)">' + buildOptions(SCALE_OPTIONS, sc2) + '</select>';
-    if (sc2 === 'self_buff' || sc2 === 'enemy_buff') {
-      html += renderBuffPicker(expr.scaleBuffId2 || 100, setterFn + '(\'' + p + '\',\'scaleBuffId2\',Number(this.value))');
-    }
-    if (sc2 !== 'none') {
-      html += '<span>×</span><input class="num-xs" type="number" value="' + (expr.scaleNumerator2 ?? 1) + '" onchange="' + setterFn + '(\'' + p + '\',\'scaleNumerator2\',Number(this.value))" />';
-      html += '<span>÷</span><input class="num-xs" type="number" min="1" value="' + (expr.scaleDenominator2 ?? 1) + '" onchange="' + setterFn + '(\'' + p + '\',\'scaleDenominator2\',Number(this.value))" />';
-    }
-    html += '</div>';
-  }
-
-  if (showFormula) {
-    const fInputId = 'fm_' + fk.replace(/[^a-zA-Z0-9_]/g, '_');
-    html += '<div class="formula-row">';
-    html += '<div class="inline">';
-    html += '<span style="color:#8fd0ff;font-weight:600;">🧮 四则公式（非空时优先）：</span>';
-    html += '<input id="' + fInputId + '" type="text" style="flex:1;min-width:180px;font-family:Consolas,monospace;" placeholder="例：(enemy_debuff * 2 + enemy_neishang) / 3 + 4" value="' + esc(expr.formula || '') + '" onchange="' + setterFn + '(\'' + p + '\',\'formula\',this.value)" />';
-    html += '<button class="xs danger" onclick="' + setterFn + '(\'' + p + '\',\'formula\',\'\')">清空</button>';
-    html += '</div>';
-    html += '<div class="inline" style="gap:4px;">';
-    for (const [token, lbl] of FORMULA_CHIPS) {
-      html += '<button class="xs" onclick="appendFormulaToken(\'' + p + '\',\'' + setterFn + '\',\'' + token + '\')">+' + esc(lbl) + '</button>';
-    }
-    html += '</div></div>';
-  }
-  return html;
-}
-
-function toggleTerm2(fk) {
-  OPEN_TERM2[fk] = !OPEN_TERM2[fk];
-  renderEditor();
-}
-
-function toggleFormulaBox(fk) {
-  OPEN_FORMULA[fk] = !OPEN_FORMULA[fk];
-  renderEditor();
-}
-
-function appendFormulaToken(stepPath, setterFn, token) {
-  const s = resolveContainer(stepPath);
-  if (!s) return;
-  const target = setterFn === 'setCountExprField' ? s.countExpr : s.amount;
-  if (!target) return;
-  const cur = (target.formula || '').trim();
-  target.formula = cur ? (cur + ' + ' + token) : token;
-  DIRTY = true;
-  renderEditor();
-}
-
-function renderNestedAddButtons(listPath) {
-  return '<div class="inline">'
-    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'attack\')">+攻</button>'
-    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'def\')">+防</button>'
-    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'buff\')">+Buff</button>'
-    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'anima\')">+灵气</button>'
-    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'heal\')">+回血</button>'
-    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'direct_damage\')">+直伤</button>'
-    + '<button class="xs" onclick="addNestedStep(\'' + listPath + '\',\'action_again\')">+再动</button>'
-    + '<button class="xs blue" onclick="addNestedStep(\'' + listPath + '\',\'if\')">+IF</button>'
-    + '</div>';
-}
-
-function renderStepListHtml(list, pathPrefix, depth) {
-  if (!list || !list.length) {
-    return '<div class="muted" style="padding:6px 2px;">（空，点击上方按钮或快捷模板添加效果积木）</div>';
-  }
-  let html = '';
-  for (let i = 0; i < list.length; i++) {
-    const s = list[i];
-    const p = pathPrefix + '.' + i;
-    let kindCls = 'kind-buff';
-    if (s.kind === 'if') kindCls = 'kind-if';
-    else if (s.kind === 'attack' || s.kind === 'direct_damage') kindCls = 'kind-attack';
-    else if (s.kind === 'def') kindCls = 'kind-def';
-    else if (s.kind === 'spend') kindCls = 'kind-spend';
-    else if (s.kind === 'repeat') kindCls = 'kind-repeat';
-    else if (s.kind === 'enchant_next' || s.kind === 'enchant_next_attack') kindCls = 'kind-enchant';
-    else if (s.kind === 'skip_turn' || s.kind === 'skip_next_card' || s.kind === 'transfer_buff' || s.kind === 'reverse_order' || s.kind === 'swap_cards' || s.kind === 'debuff_potency' || s.kind === 'action_again_cap') kindCls = 'kind-control';
-
-    const amt = s.amount || (s.amount = makeDefaultExpr(0));
-
-    html += '<div class="step-card ' + kindCls + '">';
-    html += '<div class="step-head">';
-    html += '<select onchange="setStepField(\'' + p + '\',\'kind\',this.value)">' + buildOptions(ACTION_OPTIONS, s.kind) + '</select>';
-
-    if (s.kind === 'if') {
-      const cond = s.condition || (s.condition = makeDefaultCond());
-      html += renderConditionInlineHtml(cond, 'setCondField(\'' + p + '\'');
-    } else if (s.kind === 'spend') {
-      html += '<select onchange="setStepField(\'' + p + '\',\'spendResource\',this.value)">' + buildOptions(SPEND_RES_OPTIONS, s.spendResource || 'buff') + '</select>';
-      if ((s.spendResource || 'buff') === 'buff') {
-        html += renderBuffPicker(s.buffId || 1, 'setStepField(\'' + p + '\',\'buffId\',Number(this.value))');
-      }
-      html += '<select onchange="setStepField(\'' + p + '\',\'spendMode\',this.value)">' + buildOptions(SPEND_MODE_OPTIONS, s.spendMode || 'exact') + '</select>';
-      html += '<span>数量</span><input class="num-xs" type="number" min="0" value="' + (amt.base ?? 1) + '" title="至多模式下 0 表示消耗全部" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
-      html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (s.useWaiveCondition ? 'checked' : '') + ' onchange="setStepField(\'' + p + '\',\'useWaiveCondition\',this.checked)" />条件免耗</label>';
-    } else if (s.kind === 'repeat') {
-      html += '<span>重复次数</span><input class="num-xs" type="number" min="1" max="20" value="' + (amt.base ?? 2) + '" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
-    } else if (s.kind === 'enchant_next') {
-      html += '<span>目标牌含</span><input type="text" style="width:100px" placeholder="空=任意下张牌" value="' + esc(s.filterName || '') + '" onchange="setStepField(\'' + p + '\',\'filterName\',this.value)" />';
-      html += '<button class="xs" onclick="setStepField(\'' + p + '\',\'filterName\',\'崩拳\')">崩拳</button>';
-      html += '<button class="xs" onclick="setStepField(\'' + p + '\',\'filterName\',\'云剑\')">云剑</button>';
-      html += '<span>张数</span><input class="num-xs" type="number" min="1" max="10" value="' + (s.count || 1) + '" onchange="setStepField(\'' + p + '\',\'count\',Number(this.value))" />';
-      html += '<label class="inline" style="font-size:12px;" title="下一张为崩拳·连时，触发效果且不消耗层数，自动顺延给第三张牌"><input type="checkbox" ' + (s.passThroughLianBeng !== false ? 'checked' : '') + ' onchange="setStepField(\'' + p + '\',\'passThroughLianBeng\',this.checked)" />遇崩拳·连顺延</label>';
-    } else if (s.kind === 'enchant_next_attack') {
-      html += '<span>生效次数</span><input class="num-xs" type="number" min="1" max="10" value="' + (s.count || 1) + '" onchange="setStepField(\'' + p + '\',\'count\',Number(this.value))" />';
-      html += '<span>附加攻+</span><input class="num-xs" type="number" value="' + (amt.base ?? 0) + '" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
-      html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (s.ignoreDef ? 'checked' : '') + ' onchange="setStepField(\'' + p + '\',\'ignoreDef\',this.checked)" />无视防御</label>';
-      html += '<span>气势</span><select onchange="setStepField(\'' + p + '\',\'qiShiMult\',Number(this.value))">' + buildOptions([[1,'1x'],[2,'2x'],[3,'3x']], s.qiShiMult || 1) + '</select>';
-      html += '<span>剑意</span><select onchange="setStepField(\'' + p + '\',\'jianYiMult\',Number(this.value))">' + buildOptions([[1,'1x'],[2,'2x'],[3,'3x']], s.jianYiMult || 1) + '</select>';
-    } else if (s.kind === 'transfer_buff') {
-      html += '<select onchange="setStepField(\'' + p + '\',\'target\',this.value)">' + buildOptions([['enemy', '自身 → 转移给敌方'], ['self', '敌方 → 夺取给自身']], s.target || 'enemy') + '</select>';
-      html += '<select onchange="setStepField(\'' + p + '\',\'transferMode\',this.value)">' + buildOptions(TRANSFER_MODE_OPTIONS, s.transferMode || 'specific') + '</select>';
-      if ((s.transferMode || 'specific') === 'specific') {
-        html += renderBuffPicker(s.buffId || 100, 'setStepField(\'' + p + '\',\'buffId\',Number(this.value))');
-      }
-      if ((s.transferMode || 'specific') !== 'all_debuffs') {
-        html += '<span>层数(0=全)</span><input class="num-xs" type="number" min="0" value="' + (amt.base ?? 0) + '" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
-      }
-    } else if (s.kind === 'debuff_potency') {
-      html += '<select onchange="setStepField(\'' + p + '\',\'target\',this.value)">' + buildOptions([['enemy', '敌方'], ['self', '自身']], s.target || 'enemy') + '</select>';
-      html += '<select onchange="setStepField(\'' + p + '\',\'potencyTarget\',this.value)">' + buildOptions([['xuruo','虚弱效果'],['pozhan','破绽效果']], s.potencyTarget || 'xuruo') + '</select>';
-      html += '<span>变动 %</span><input class="num-sm" type="number" min="-100" max="200" value="' + (amt.base ?? 20) + '" title="正数提升效果，负数降低效果" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
-    } else if (s.kind === 'action_again_cap') {
-      html += '<select onchange="setStepField(\'' + p + '\',\'target\',this.value)">' + buildOptions([['self', '自身'], ['enemy', '敌方']], s.target || 'self') + '</select>';
-      html += '<select onchange="setStepField(\'' + p + '\',\'scope\',this.value)">' + buildOptions([['battle','本场每回合（如龙）'],['turn','仅本回合']], s.scope || 'battle') + '</select>';
-      html += '<span>上限 +</span><input class="num-xs" type="number" min="-7" max="7" value="' + (amt.base ?? 1) + '" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
-    } else if (s.kind === 'swap_cards') {
-      html += '<select onchange="setStepField(\'' + p + '\',\'target\',this.value)">' + buildOptions([['self', '自身牌桌'], ['enemy', '敌方牌桌']], s.target || 'self') + '</select>';
-      html += '<select onchange="setStepField(\'' + p + '\',\'swapMode\',this.value)">' + buildOptions([['next','当前格与下格'],['prev','当前格与上格'],['first_last','第1格与末格'],['custom','自定义两格']], s.swapMode || 'next') + '</select>';
-      if (s.swapMode === 'custom') {
-        html += '<span>格</span><input class="num-xs" type="number" min="1" max="8" value="' + (s.gridA || 1) + '" onchange="setStepField(\'' + p + '\',\'gridA\',Number(this.value))" />';
-        html += '<span>↔</span><input class="num-xs" type="number" min="1" max="8" value="' + (s.gridB || 2) + '" onchange="setStepField(\'' + p + '\',\'gridB\',Number(this.value))" />';
-      }
-    } else if (s.kind === 'reverse_order') {
-      html += '<select onchange="setStepField(\'' + p + '\',\'target\',this.value)">' + buildOptions([['enemy', '敌方'], ['self', '自身']], s.target || 'enemy') + '</select>';
-      html += '<span class="muted">（反转其出牌队列顺序）</span>';
-    } else if (s.kind === 'halve_debuffs') {
-      html += '<select onchange="setStepField(\'' + p + '\',\'target\',this.value)">' + buildOptions([['self', '自身'], ['enemy', '敌方']], s.target || 'self') + '</select>';
-      html += '<span class="muted">（减少总层数写入「上次变动值」）</span>';
-    } else {
-      if (s.kind !== 'action_again' && s.kind !== 'add_xingwei' && s.kind !== 'upgrade_deck_card' && s.kind !== 'growth') {
-        html += '<select onchange="setStepField(\'' + p + '\',\'target\',this.value)">' + buildOptions([['self', '自身'], ['enemy', '敌方']], s.target || 'self') + '</select>';
-      }
-      if (s.kind === 'buff' || s.kind === 'remove_buff') {
-        html += renderBuffPicker(s.buffId || 6, 'setStepField(\'' + p + '\',\'buffId\',Number(this.value))');
-      }
-      if (s.kind !== 'action_again' && s.kind !== 'add_xingwei' && s.kind !== 'remove_buff') {
-        const lbl = s.kind === 'skip_turn' ? '回合数' : (s.kind === 'skip_next_card' ? '跳过张数' : '基础');
-        html += '<span>' + lbl + '</span><input class="num-sm" type="number" value="' + (amt.base ?? 0) + '" onchange="setAmtField(\'' + p + '\',\'base\',Number(this.value))" />';
-      }
-      if (s.kind === 'attack') {
-        const dynCount = !!(s.countExpr && s.countExpr.scaleSource && s.countExpr.scaleSource !== 'none');
-        if (!dynCount) {
-          html += '<span>段数</span><input class="num-xs" type="number" min="1" max="20" value="' + (s.count || 1) + '" onchange="setStepField(\'' + p + '\',\'count\',Number(this.value))" />';
-        } else {
-          html += '<span>基础段数</span><input class="num-xs" type="number" min="1" max="20" value="' + (s.countExpr.base || 1) + '" onchange="setCountExprField(\'' + p + '\',\'base\',Number(this.value))" />';
-        }
-        html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (dynCount ? 'checked' : '') + ' onchange="toggleDynCount(\'' + p + '\',this.checked)" />动态段数</label>';
-        html += '<span>随机上限</span><input class="num-xs" type="number" min="0" value="' + (s.randomMax || 0) + '" onchange="setStepField(\'' + p + '\',\'randomMax\',Number(this.value))" />';
-        html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (s.ignoreDef ? 'checked' : '') + ' onchange="setStepField(\'' + p + '\',\'ignoreDef\',this.checked)" />无视防御</label>';
-        html += '<span>气势</span><select onchange="setStepField(\'' + p + '\',\'qiShiMult\',Number(this.value))">' + buildOptions([[1,'1x'],[2,'2x'],[3,'3x']], s.qiShiMult || 1) + '</select>';
-        html += '<span>剑意</span><select onchange="setStepField(\'' + p + '\',\'jianYiMult\',Number(this.value))">' + buildOptions([[1,'1x'],[2,'2x'],[3,'3x']], s.jianYiMult || 1) + '</select>';
-      } else if (s.kind === 'def') {
-        html += '<span>随机上限</span><input class="num-xs" type="number" min="0" value="' + (s.randomMax || 0) + '" onchange="setStepField(\'' + p + '\',\'randomMax\',Number(this.value))" />';
-      }
-    }
-
-    html += '<div class="spacer"></div>';
-    html += '<button class="sm" onclick="moveStep(\'' + pathPrefix + '\',' + i + ',-1)">↑</button>';
-    html += '<button class="sm" onclick="moveStep(\'' + pathPrefix + '\',' + i + ',1)">↓</button>';
-    html += '<button class="sm danger" onclick="delStep(\'' + pathPrefix + '\',' + i + ')">✕</button>';
-    html += '</div>';
-
-    // ActSpend 的可选免耗条件行
-    if (s.kind === 'spend' && s.useWaiveCondition) {
-      const wcond = s.condition || (s.condition = makeDefaultCond());
-      html += '<div class="step-sub"><span style="color:#8fd0ff;">免耗条件（满足时不扣除资源但仍走成功分支）：</span>'
-        + renderConditionInlineHtml(wcond, 'setCondField(\'' + p + '\'') + '</div>';
-    }
-
-    // 数值动态缩放 / 四则公式区
-    const noScaleKinds = ['if', 'action_again', 'add_xingwei', 'remove_buff', 'halve_debuffs', 'enchant_next', 'reverse_order', 'swap_cards'];
-    if (noScaleKinds.indexOf(s.kind) < 0 && !(s.kind === 'transfer_buff' && s.transferMode === 'all_debuffs')) {
-      const lbl = s.kind === 'repeat' ? '次数缩放' : (s.kind === 'spend' ? '消耗量缩放' : (s.kind === 'enchant_next_attack' ? '附加伤害缩放' : '动态缩放'));
-      html += renderScaleSubRow(p, amt, lbl, 'setAmtField');
-    }
-
-    if (s.kind === 'attack' && s.countExpr && s.countExpr.scaleSource && s.countExpr.scaleSource !== 'none') {
-      html += renderScaleSubRow(p, s.countExpr, '段数动态缩放', 'setCountExprField');
-    }
-
-    // 嵌套分支
-    if (depth < 3) {
-      if (s.kind === 'if' || s.kind === 'spend') {
-        if (!s.thenSteps) s.thenSteps = [];
-        if (!s.elseSteps) s.elseSteps = [];
-        const okLabel = s.kind === 'spend' ? '✅ 消耗成功时执行（可用「上次变动值」缩放）：' : '✅ 满足条件时执行：';
-        const failLabel = s.kind === 'spend' ? '❌ 资源不足/未消耗时（可选）：' : '❌ 否则（可选）：';
-        html += '<div class="branch-box">';
-        html += '<div class="branch-label"><span>' + okLabel + '</span>' + renderNestedAddButtons(p + '.thenSteps') + '</div>';
-        html += renderStepListHtml(s.thenSteps, p + '.thenSteps', depth + 1);
-        html += '<div class="branch-label"><span>' + failLabel + '</span>' + renderNestedAddButtons(p + '.elseSteps') + '</div>';
-        html += renderStepListHtml(s.elseSteps, p + '.elseSteps', depth + 1);
-        html += '</div>';
-      } else if (s.kind === 'repeat') {
-        if (!s.thenSteps) s.thenSteps = [];
-        html += '<div class="branch-box">';
-        html += '<div class="branch-label"><span>🔁 每次重复执行：</span>' + renderNestedAddButtons(p + '.thenSteps') + '</div>';
-        html += renderStepListHtml(s.thenSteps, p + '.thenSteps', depth + 1);
-        html += '</div>';
-      } else if (s.kind === 'enchant_next') {
-        if (!s.thenSteps) s.thenSteps = [];
-        html += '<div class="branch-box">';
-        html += '<div class="branch-label"><span>🪄 附加到目标牌的额外效果：</span>' + renderNestedAddButtons(p + '.thenSteps') + '</div>';
-        html += renderStepListHtml(s.thenSteps, p + '.thenSteps', depth + 1);
-        html += '</div>';
-      } else if (s.kind === 'enchant_next_attack') {
-        if (!s.thenSteps) s.thenSteps = [];
-        html += '<div class="branch-box">';
-        html += '<div class="branch-label"><span>🗡️ 下次攻击命中/结算后附带积木（上次变动值=实造伤害，支持击伤IF）：</span>' + renderNestedAddButtons(p + '.thenSteps') + '</div>';
-        html += renderStepListHtml(s.thenSteps, p + '.thenSteps', depth + 1);
-        html += '</div>';
-      }
-    }
-
-    html += '</div>';
-  }
-  return html;
-}
-
-function renderCostWaivesHtml(waives) {
-  const box = document.getElementById('costWaiveList');
-  if (!waives || !waives.length) {
-    box.innerHTML = '<div class="muted">暂无条件免耗规则（例如「先机时不消耗灵气」「星位时不消耗此牌」）</div>';
-    return;
-  }
-  let html = '';
-  for (let i = 0; i < waives.length; i++) {
-    const r = waives[i];
-    const cond = r.condition || (r.condition = makeDefaultCond());
-    html += '<div class="mod-card">';
-    html += '<span>满足</span>' + renderConditionInlineHtml(cond, 'setWaiveCond(' + i);
-    html += '<span>时 →</span><select onchange="setWaiveField(' + i + ',\'waiveTarget\',this.value)">' + buildOptions(WAIVE_TARGET_OPTIONS, r.waiveTarget || 'anima') + '</select>';
-    html += '<div class="spacer"></div>';
-    html += '<button class="sm danger" onclick="delCostWaive(' + i + ')">删</button>';
-    html += '</div>';
-  }
-  box.innerHTML = html;
-}
-
-function renderReplacesHtml(replaces) {
-  const box = document.getElementById('replaceList');
-  if (!replaces || !replaces.length) {
-    box.innerHTML = '<div class="muted">暂无持续效果替换器（例如使用持续牌后，将每次「获得加攻」替换为「获得等量木刺」，或将「获得防御」替换为「等量直伤」）</div>';
-    return;
-  }
-  let html = '';
-  for (let i = 0; i < replaces.length; i++) {
-    const r = replaces[i];
-    const p = 'replaces.' + i + '.steps';
-    html += '<div class="replace-card">';
-    html += '<div class="step-head">';
-    html += '<span>拦截</span><select onchange="setRepField(' + i + ',\'sourceKind\',this.value)">' + buildOptions(REPLACE_SRC_OPTIONS, r.sourceKind || 'buff') + '</select>';
-    if (r.sourceKind === 'buff') {
-      html += renderBuffPicker(r.sourceBuffId || 2, 'setRepField(' + i + ',\'sourceBuffId\',Number(this.value))');
-    } else if (r.sourceKind === 'play_card') {
-      html += '<input type="text" style="width:105px;" placeholder="牌名关键词(空=任意)" value="' + esc(r.filterName || '') + '" onchange="setRepField(' + i + ',\'filterName\',this.value)" />';
-    }
-    html += '<select onchange="setRepField(' + i + ',\'mode\',this.value)">' + buildOptions([['replace','完全替换为以下效果'],['convert_extra','保留原效果并额外触发']], r.mode || 'replace') + '</select>';
-    html += '<span>最多</span><input class="num-xs" type="number" min="0" max="99" value="' + (r.maxTriggers || 0) + '" onchange="setRepField(' + i + ',\'maxTriggers\',Number(this.value))" /><span>次</span>';
-    html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (r.passiveInDeck ? 'checked' : '') + ' onchange="setRepField(' + i + ',\'passiveInDeck\',this.checked)" />卡组被动</label>';
-    html += '<div class="spacer"></div>';
-    html += renderNestedAddButtons(p);
-    html += '<button class="sm danger" onclick="delReplace(' + i + ')">删</button>';
-    html += '</div>';
-    html += '<div style="margin-top:6px;">' + renderStepListHtml(r.steps || [], p, 1) + '</div>';
-    html += '</div>';
-  }
-  box.innerHTML = html;
-}
-
-function renderPotenciesHtml(potencies) {
-  const box = document.getElementById('potencyList');
-  if (!potencies || !potencies.length) {
-    box.innerHTML = '<div class="muted">暂无虚弱/破绽倍率规则（正数增强效果、负数削弱效果，原版均为 40%）</div>';
-    return;
-  }
-  let html = '';
-  for (let i = 0; i < potencies.length; i++) {
-    const r = potencies[i];
-    html += '<div class="mod-card">';
-    html += '<select onchange="setPotField(' + i + ',\'target\',this.value)">' + buildOptions([['enemy','敌方'],['self','自身']], r.target || 'enemy') + '</select>';
-    html += '<select onchange="setPotField(' + i + ',\'debuffKind\',this.value)">' + buildOptions([['xuruo','虚弱减伤效果'],['pozhan','破绽增伤效果']], r.debuffKind || 'pozhan') + '</select>';
-    html += '<span>变动 %</span><input class="num-sm" type="number" min="-100" max="200" value="' + (r.deltaPct ?? 20) + '" onchange="setPotField(' + i + ',\'deltaPct\',Number(this.value))" />';
-    html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (r.passiveInDeck ? 'checked' : '') + ' onchange="setPotField(' + i + ',\'passiveInDeck\',this.checked)" />放入牌组即被动生效</label>';
-    html += '<div class="spacer"></div>';
-    html += '<button class="sm danger" onclick="delPotency(' + i + ')">删</button>';
-    html += '</div>';
-  }
-  box.innerHTML = html;
-}
-
-function renderModifiersHtml(modifiers) {
-  const box = document.getElementById('modifierList');
-  if (!modifiers || !modifiers.length) {
-    box.innerHTML = '<div class="muted">暂无持续/被动增益修改器（例如锟铻劲环：「每次增加体魄与气势时多加 1 点」）</div>';
-    return;
-  }
-  let html = '';
-  for (let i = 0; i < modifiers.length; i++) {
-    const m = modifiers[i];
-    html += '<div class="mod-card">';
-    html += '<select onchange="setModField(' + i + ',\'targetKind\',this.value)">' + buildOptions(MOD_TARGET_OPTIONS, m.targetKind || 'tipo') + '</select>';
-    if ((m.targetKind || 'tipo') === 'buff') {
-      html += renderBuffPicker(m.buffId || 16, 'setModField(' + i + ',\'buffId\',Number(this.value))');
-    }
-    html += '<span>额外</span><input class="num-xs" type="number" min="-999" max="999" value="' + (m.bonus ?? 1) + '" onchange="setModField(' + i + ',\'bonus\',Number(this.value))" />';
-    html += '<span>最多</span><input class="num-xs" type="number" min="0" max="99" value="' + (m.maxTriggers || 0) + '" onchange="setModField(' + i + ',\'maxTriggers\',Number(this.value))" /><span>次</span>';
-    html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (m.passiveInDeck ? 'checked' : '') + ' onchange="setModField(' + i + ',\'passiveInDeck\',this.checked)" />卡组被动</label>';
-    html += '<div class="spacer"></div>';
-    html += '<button class="sm danger" onclick="delModifier(' + i + ')">删</button>';
-    html += '</div>';
-  }
-  box.innerHTML = html;
-}
-
-function renderTriggersHtml(triggers) {
-  const box = document.getElementById('triggerList');
-  if (!triggers || !triggers.length) {
-    box.innerHTML = '<div class="muted">暂无持续/被动触发器（勾选「卡组被动」后只需放入卡组即可开局生效）</div>';
-    return;
-  }
-  let html = '';
-  for (let i = 0; i < triggers.length; i++) {
-    const t = triggers[i];
-    const p = 'triggers.' + i + '.steps';
-    html += '<div class="trigger-card">';
-    html += '<div class="step-head">';
-    html += '<span>时机</span><select onchange="setTrigField(' + i + ',\'timing\',this.value)">' + buildOptions(TIMING_OPTIONS, t.timing || 'turn_start') + '</select>';
-    html += '<span>最多</span><input class="num-xs" type="number" min="0" max="99" value="' + (t.maxTriggers || 0) + '" onchange="setTrigField(' + i + ',\'maxTriggers\',Number(this.value))" /><span>次</span>';
-    html += '<label class="inline" style="font-size:12px;"><input type="checkbox" ' + (t.passiveInDeck ? 'checked' : '') + ' onchange="setTrigField(' + i + ',\'passiveInDeck\',this.checked)" />卡组被动</label>';
-    html += '<div class="spacer"></div>';
-    html += renderNestedAddButtons(p);
-    html += '<button class="sm danger" onclick="delTrigger(' + i + ')">删</button>';
-    html += '</div>';
-    html += '<div style="margin-top:6px;">' + renderStepListHtml(t.steps || [], p, 1) + '</div>';
-    html += '</div>';
-  }
-  box.innerHTML = html;
-}
-
-function resolveContainer(pathStr) {
-  const c = currentCard();
-  if (!c) return null;
-  const plan = getStarPlan(c, CUR_STAR);
-  const parts = pathStr.split('.');
-  let cur = plan;
-  for (let i = 0; i < parts.length; i++) {
-    const k = parts[i];
-    if (cur == null) return null;
-    cur = /^\d+$/.test(k) ? cur[Number(k)] : cur[k];
-  }
-  return cur;
-}
-
-function makeDefaultExpr(base) {
-  return {
-    base: base ?? 0,
-    scaleOp: '+',
-    scaleSource: 'none',
-    scaleBuffId: 6,
-    scaleNumerator: 1,
-    scaleDenominator: 1,
-    scaleCap: 0,
-    consumeSource: false,
-    scaleOp2: '+',
-    scaleSource2: 'none',
-    scaleBuffId2: 100,
-    scaleNumerator2: 1,
-    scaleDenominator2: 1,
-    formula: ''
-  };
-}
-
-function makeDefaultCond() {
-  return { kind: 'xianji', op: '>=', stat: 'hp', buffId: 6, threshold: 1, textArg: '', negate: false };
-}
-
-function makeDefaultStep(kind) {
-  const isEnemy = kind === 'attack' || kind === 'direct_damage' || kind === 'skip_turn' || kind === 'skip_next_card' || kind === 'transfer_buff' || kind === 'debuff_potency' || kind === 'reverse_order';
-  let base = 2;
-  if (kind === 'attack') base = 6;
-  else if (kind === 'def') base = 5;
-  else if (kind === 'heal' || kind === 'direct_damage') base = 4;
-  else if (kind === 'anima' || kind === 'spend' || kind === 'growth' || kind === 'skip_turn' || kind === 'skip_next_card' || kind === 'action_again_cap') base = 1;
-  else if (kind === 'repeat') base = 3;
-  else if (kind === 'debuff_potency') base = 20;
-  else if (kind === 'enchant_next_attack') base = 4;
-  else if (kind === 'transfer_buff') base = 0;
-
-  return {
-    kind,
-    target: isEnemy ? 'enemy' : 'self',
-    amount: makeDefaultExpr(base),
-    count: 1,
-    countExpr: null,
-    randomMax: 0,
-    ignoreDef: false,
-    qiShiMult: 1,
-    jianYiMult: 1,
-    buffId: kind === 'spend' ? 1 : (kind === 'transfer_buff' ? 100 : 6),
-    spendResource: 'buff',
-    spendMode: 'exact',
-    filterName: '',
-    passThroughLianBeng: true,
-    transferMode: 'specific',
-    potencyTarget: 'xuruo',
-    scope: 'battle',
-    swapMode: 'next',
-    gridA: 1,
-    gridB: 2,
-    useWaiveCondition: false,
-    condition: makeDefaultCond(),
-    thenSteps: [],
-    elseSteps: []
-  };
-}
-
-function addStep(kind) {
-  addPlanStep('onPlay', kind);
-}
-
-function addPlanStep(listKey, kind) {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR)[listKey].push(makeDefaultStep(kind));
-  DIRTY = true;
-  renderEditor();
-}
-
-function addCostWaive(target) {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR).costWaives.push({ waiveTarget: target || 'anima', condition: makeDefaultCond() });
-  DIRTY = true;
-  renderEditor();
-}
-function delCostWaive(idx) {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR).costWaives.splice(idx, 1);
-  DIRTY = true;
-  renderEditor();
-}
-function setWaiveField(idx, field, val) {
-  const c = currentCard();
-  if (!c) return;
-  const r = getStarPlan(c, CUR_STAR).costWaives[idx];
-  if (!r) return;
-  r[field] = val;
-  DIRTY = true;
-  renderEditor();
-}
-function setWaiveCond(idx, field, val) {
-  const c = currentCard();
-  if (!c) return;
-  const r = getStarPlan(c, CUR_STAR).costWaives[idx];
-  if (!r) return;
-  if (!r.condition) r.condition = makeDefaultCond();
-  r.condition[field] = val;
-  DIRTY = true;
-  renderEditor();
-}
-
-function addReplace(srcKind, buffId) {
-  const c = currentCard();
-  if (!c) return;
-  const step = makeDefaultStep(srcKind === 'buff' ? 'buff' : 'direct_damage');
-  if (srcKind === 'buff') {
-    step.target = 'self';
-    step.buffId = 645; // 木刺
-    step.amount = makeDefaultExpr(0);
-    step.amount.scaleSource = 'last_delta';
-  } else {
-    step.amount = makeDefaultExpr(0);
-    step.amount.scaleSource = 'last_delta';
-  }
-  getStarPlan(c, CUR_STAR).replaces.push({
-    sourceKind: srcKind || 'buff',
-    sourceBuffId: buffId || 2,
-    filterName: '',
-    mode: 'replace',
-    maxTriggers: 0,
-    passiveInDeck: false,
-    steps: [step]
-  });
-  DIRTY = true;
-  renderEditor();
-}
-function delReplace(idx) {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR).replaces.splice(idx, 1);
-  DIRTY = true;
-  renderEditor();
-}
-function setRepField(idx, field, val) {
-  const c = currentCard();
-  if (!c) return;
-  const r = getStarPlan(c, CUR_STAR).replaces[idx];
-  if (!r) return;
-  r[field] = val;
-  DIRTY = true;
-  renderEditor();
-}
-
-function addPotency(target, kind, deltaPct) {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR).potencies.push({ target: target || 'enemy', debuffKind: kind || 'xuruo', deltaPct: deltaPct ?? 20, passiveInDeck: false });
-  DIRTY = true;
-  renderEditor();
-}
-function delPotency(idx) {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR).potencies.splice(idx, 1);
-  DIRTY = true;
-  renderEditor();
-}
-function setPotField(idx, field, val) {
-  const c = currentCard();
-  if (!c) return;
-  const r = getStarPlan(c, CUR_STAR).potencies[idx];
-  if (!r) return;
-  r[field] = val;
-  DIRTY = true;
-  renderEditor();
-}
-
-function applyPreset(name) {
-  const c = currentCard();
-  if (!c) return;
-  const plan = getStarPlan(c, CUR_STAR);
-  if (name === 'muci_build') {
-    const s1 = makeDefaultStep('buff'); s1.target = 'self'; s1.buffId = 645; s1.amount.base = 3;
-    const s2 = makeDefaultStep('buff'); s2.target = 'self'; s2.buffId = 646; s2.amount.base = 2;
-    plan.onPlay.push(s1, s2);
-    showToast('已添加：获得3层[木刺] + 2层[加攻转木刺]');
-  } else if (name === 'dinghun_skip') {
-    const s = makeDefaultStep('skip_turn'); s.target = 'enemy'; s.amount.base = 1;
-    plan.onPlay.push(s);
-    showToast('已添加：七星定魂（令敌方停止行动 1 回合）');
-  } else if (name === 'dragon_cap') {
-    const s1 = makeDefaultStep('buff'); s1.target = 'self'; s1.buffId = 2; s1.amount.base = 2;
-    const s2 = makeDefaultStep('buff'); s2.target = 'self'; s2.buffId = 5; s2.amount.base = 1;
-    const s3 = makeDefaultStep('buff'); s3.target = 'self'; s3.buffId = 388; s3.amount.base = 1;
-    const s4 = makeDefaultStep('action_again_cap'); s4.target = 'self'; s4.scope = 'battle'; s4.amount.base = 1;
-    plan.onPlay.push(s1, s2, s3, s4);
-    showToast('已添加：返虚牌「龙」（加攻+护体+龙+本场每回合再动上限+1）');
-  } else if (name === 'bengquan_chain') {
-    const atk = makeDefaultStep('attack'); atk.amount.base = 6;
-    const enc = makeDefaultStep('enchant_next');
-    enc.filterName = '崩拳';
-    enc.count = 1;
-    enc.passThroughLianBeng = true;
-    const bonus = makeDefaultStep('buff'); bonus.target = 'self'; bonus.buffId = 16; bonus.amount.base = 2;
-    const follow = makeDefaultStep('attack'); follow.amount.base = 4;
-    enc.thenSteps.push(bonus, follow);
-    plan.onPlay.push(atk, enc);
-    showToast('已添加：崩拳附魔（下一张「崩拳」追加气势+2与4攻，遇崩拳·连自动顺延给第三张！）');
-  } else if (name === 'transfer_debuff') {
-    const tr = makeDefaultStep('transfer_buff'); tr.target = 'enemy'; tr.transferMode = 'all_debuffs';
-    const atk = makeDefaultStep('attack');
-    atk.amount = makeDefaultExpr(4);
-    atk.amount.scaleSource = 'last_delta';
-    atk.amount.scaleNumerator = 2;
-    plan.onPlay.push(tr, atk);
-    showToast('已添加：转移自身全部负面给敌方，每转移1层+2攻');
-  } else if (name === 'odd_even_slot') {
-    const cond = makeDefaultStep('if');
-    cond.condition = { kind: 'slot_odd', op: '>=', stat: 'hp', buffId: 6, threshold: 1, textArg: '', negate: false };
-    const oddAtk = makeDefaultStep('attack'); oddAtk.amount.base = 10;
-    const evenDef = makeDefaultStep('def'); evenDef.amount.base = 8;
-    const evenQi = makeDefaultStep('anima'); evenQi.amount.base = 1;
-    cond.thenSteps.push(oddAtk);
-    cond.elseSteps.push(evenDef, evenQi);
-    plan.onPlay.push(cond);
-    showToast('已添加：奇数格 10 攻；偶数格 防+8、灵气+1');
-  } else if (name === 'replace_sustain') {
-    c.cardType = 'Sustain';
-    const repStep = makeDefaultStep('buff'); repStep.target = 'self'; repStep.buffId = 645;
-    repStep.amount = makeDefaultExpr(0); repStep.amount.scaleSource = 'last_delta';
-    plan.replaces.push({ sourceKind: 'buff', sourceBuffId: 2, filterName: '', mode: 'replace', maxTriggers: 0, passiveInDeck: false, steps: [repStep] });
-    switchSubTab('rules');
-    showToast('已设为持续牌并添加效果替换器：获得[加攻]时替换为等量[木刺]');
-  } else if (name === 'waive_cost') {
-    c.animaCost = 2;
-    plan.costWaives.push({ waiveTarget: 'anima', condition: { kind: 'xianji', op: '>=', stat: 'hp', buffId: 6, threshold: 1, textArg: '', negate: false } });
-    switchSubTab('rules');
-    showToast('已添加条件免耗：先机时此牌不消耗灵气');
-  } else if (name === 'xianji_houzhao_xuling') {
-    plan.chargeQi = 2;
-    const c1 = makeDefaultStep('if'); c1.condition = { kind: 'xianji', op: '>=', stat: 'hp', buffId: 6, threshold: 1, textArg: '', negate: false };
-    const g1 = makeDefaultStep('def'); g1.amount.base = 8; c1.thenSteps.push(g1);
-    const c2 = makeDefaultStep('if'); c2.condition = { kind: 'houzhao', op: '>=', stat: 'hp', buffId: 6, threshold: 1, textArg: '', negate: false };
-    const g2 = makeDefaultStep('attack'); g2.amount.base = 12; c2.thenSteps.push(g2);
-    plan.onPlay.push(c1, c2);
-    showToast('已添加：蓄灵+2、先机防+8、后招12攻');
-  } else if (name === 'debuff_potency_up') {
-    const b1 = makeDefaultStep('buff'); b1.target = 'enemy'; b1.buffId = 101; b1.amount.base = 2;
-    const b2 = makeDefaultStep('buff'); b2.target = 'enemy'; b2.buffId = 102; b2.amount.base = 2;
-    const p1 = makeDefaultStep('debuff_potency'); p1.target = 'enemy'; p1.potencyTarget = 'xuruo'; p1.amount.base = 20;
-    const p2 = makeDefaultStep('debuff_potency'); p2.target = 'enemy'; p2.potencyTarget = 'pozhan'; p2.amount.base = 20;
-    plan.onPlay.push(b1, b2, p1, p2);
-    showToast('已添加：施加2层虚弱与破绽，并令敌方虚弱/破绽效果各提升20%');
-  } else if (name === 'skip_enemy_card') {
-    const s = makeDefaultStep('skip_next_card'); s.target = 'enemy'; s.amount.base = 1;
-    plan.onPlay.push(s);
-    showToast('已添加：跳过敌方下一张牌');
-  } else if (name === 'debuff_formula') {
-    const atk = makeDefaultStep('attack');
-    atk.amount = makeDefaultExpr(0);
-    atk.amount.formula = '6 + (enemy_debuff * 2 + enemy_neishang) / 2 + enemy_debuff_types * 3';
-    plan.onPlay.push(atk);
-    showToast('已添加四则公式攻：6 + (敌全负面×2 + 敌内伤)÷2 + 敌负面种类×3');
-  } else if (name === 'next_atk_rider') {
-    const enc = makeDefaultStep('enchant_next_attack');
-    enc.count = 1; enc.amount.base = 6; enc.ignoreDef = true;
-    const b = makeDefaultStep('buff'); b.target = 'enemy'; b.buffId = 100; b.amount.base = 2;
-    const hl = makeDefaultStep('heal'); hl.target = 'self'; hl.amount = makeDefaultExpr(0); hl.amount.scaleSource = 'last_delta'; hl.amount.scaleDenominator = 2;
-    enc.thenSteps.push(b, hl);
-    plan.onPlay.push(enc);
-    showToast('已添加：下一次攻击伤害+6、无视防御，附带2层内伤与50%吸血');
-  } else if (name === 'lingzhi_refine') {
-    c.cardType = 'Refine';
-    const weak = makeDefaultStep('buff'); weak.target = 'enemy'; weak.buffId = 101; weak.amount.base = 1;
-    plan.onRefine.push(weak);
-    switchSubTab('open_refine');
-    showToast('已设为灵植炼化牌：备战炼化后，对局开局给予敌方 1 层[虚弱]');
-  } else if (name === 'opening_passive') {
-    const openQi = makeDefaultStep('anima'); openQi.amount.base = 2;
-    const openWeak = makeDefaultStep('buff'); openWeak.target = 'enemy'; openWeak.buffId = 102; openWeak.amount.base = 1;
-    plan.onOpening.push(openQi, openWeak);
-    plan.triggers.push({ timing: 'turn_start', maxTriggers: 0, passiveInDeck: true, steps: [makeDefaultStep('def')] });
-    switchSubTab('open_refine');
-    showToast('已添加：开局亮牌加2灵气+施加1层破绽，且放入牌组每回合被动加防');
-  } else if (name === 'zongzi_event') {
-    c.gameplayEffects.nativeSubcategoryOverride = 8; // 甜粽
-    const s1 = makeDefaultStep('buff'); s1.target = 'self'; s1.buffId = 392; s1.amount.base = 2;
-    const s2 = makeDefaultStep('heal'); s2.target = 'self'; s2.amount = makeDefaultExpr(4); s2.amount.scaleSource = 'self_zongzi_count'; s2.amount.scaleNumerator = 2;
-    plan.onPlay.push(s1, s2);
-    showToast('已设为端午「甜粽」活动牌：获得食欲并按粽子状态数回血');
-  } else if (name === 'macard_event') {
-    c.gameplayEffects.nativeSubcategoryOverride = 15; // 马牌
-    const s1 = makeDefaultStep('buff'); s1.target = 'self'; s1.buffId = 697; s1.amount.base = 1;
-    const s2 = makeDefaultStep('swap_cards'); s2.target = 'enemy'; s2.swapMode = 'first_last';
-    const s3 = makeDefaultStep('attack'); s3.amount.base = 8;
-    plan.onPlay.push(s1, s2, s3);
-    showToast('已设为马年「马牌」活动牌：策马扬鞭 + 交换敌方首尾牌位 + 8攻');
-  } else if (name === 'tipo_atk') {
-    const s = makeDefaultStep('attack');
-    s.amount = makeDefaultExpr(6); s.amount.scaleSource = 'self_tipo'; s.amount.scaleDenominator = 2;
-    plan.onPlay.push(s);
-    showToast('已添加：体魄加成攻击');
-  } else if (name === 'spend_gua') {
-    const sp = makeDefaultStep('spend'); sp.spendResource = 'buff'; sp.buffId = 1; sp.spendMode = 'exact'; sp.amount.base = 1;
-    const bonus = makeDefaultStep('attack'); bonus.amount.base = 8; sp.thenSteps.push(bonus);
-    plan.onPlay.push(sp);
-    showToast('已添加：消耗1层卦象 → 8攻');
-  } else if (name === 'tiger_halve') {
-    const h = makeDefaultStep('halve_debuffs');
-    const atk = makeDefaultStep('attack');
-    atk.amount = makeDefaultExpr(8); atk.amount.scaleSource = 'last_delta'; atk.amount.scaleNumerator = 2; atk.qiShiMult = 2;
-    plan.onPlay.push(h, atk);
-    showToast('已添加：负面减半 + 8攻（每减1层+2攻，2倍气势）');
-  }
-  DIRTY = true;
-  renderEditor();
-}
-
-function copyFallbackIntoCurrentStar() {
-  const c = currentCard();
-  if (!c) return;
-  const fbStar = findFallbackStar(c, CUR_STAR);
-  if (fbStar <= 0) return;
-  const src = getStarPlan(c, fbStar);
-  const key = CUR_STAR === 3 ? 'lv3' : (CUR_STAR === 2 ? 'lv2' : 'lv1');
-  c.gameplayEffects[key] = JSON.parse(JSON.stringify(src));
-  DIRTY = true;
-  renderEditor();
-  showToast('已复制 ' + fbStar + ' 级积木到 ' + CUR_STAR + ' 级');
-}
-
-function addNestedStep(listPath, kind) {
-  const arr = resolveContainer(listPath);
-  if (!Array.isArray(arr)) return;
-  arr.push(makeDefaultStep(kind));
-  DIRTY = true;
-  renderEditor();
-}
-
-function delStep(listPath, idx) {
-  const arr = resolveContainer(listPath);
-  if (!Array.isArray(arr)) return;
-  arr.splice(idx, 1);
-  DIRTY = true;
-  renderEditor();
-}
-
-function moveStep(listPath, idx, delta) {
-  const arr = resolveContainer(listPath);
-  if (!Array.isArray(arr)) return;
-  const ni = idx + delta;
-  if (ni < 0 || ni >= arr.length) return;
-  const tmp = arr[idx];
-  arr[idx] = arr[ni];
-  arr[ni] = tmp;
-  DIRTY = true;
-  renderEditor();
-}
-
-function setStepField(stepPath, field, value) {
-  const s = resolveContainer(stepPath);
-  if (!s) return;
-  s[field] = value;
-  if (field === 'kind') {
-    if (value === 'attack' || value === 'direct_damage' || value === 'skip_turn' || value === 'skip_next_card' || value === 'transfer_buff' || value === 'debuff_potency' || value === 'reverse_order') s.target = 'enemy';
-    else if (value === 'def' || value === 'heal' || value === 'anima' || value === 'tipo' || value === 'max_tipo' || value === 'halve_debuffs' || value === 'action_again_cap') s.target = 'self';
-    if (value === 'spend') { s.spendResource = 'buff'; s.spendMode = 'exact'; s.buffId = 1; if (s.amount) s.amount.base = 1; }
-    else if (value === 'repeat' && s.amount && s.amount.base < 1) s.amount.base = 3;
-    else if (value === 'debuff_potency' && s.amount) s.amount.base = 20;
-    else if ((value === 'skip_turn' || value === 'skip_next_card' || value === 'action_again_cap') && s.amount) s.amount.base = 1;
-  }
-  DIRTY = true;
-  renderEditor();
-}
-
-function toggleDynCount(stepPath, enabled) {
-  const s = resolveContainer(stepPath);
-  if (!s) return;
-  if (enabled) {
-    s.countExpr = makeDefaultExpr(s.count || 1);
-    s.countExpr.scaleSource = 'self_tipo';
-    s.countExpr.scaleDenominator = 10;
-  } else {
-    if (s.countExpr && s.countExpr.base > 0) s.count = s.countExpr.base;
-    s.countExpr = null;
-  }
-  DIRTY = true;
-  renderEditor();
-}
-
-function setAmtField(stepPath, field, value) {
-  const s = resolveContainer(stepPath);
-  if (!s) return;
-  if (!s.amount) s.amount = makeDefaultExpr(0);
-  s.amount[field] = value;
-  DIRTY = true;
-  renderEditor();
-}
-
-function setCountExprField(stepPath, field, value) {
-  const s = resolveContainer(stepPath);
-  if (!s) return;
-  if (!s.countExpr) {
-    s.countExpr = makeDefaultExpr(s.count || 1);
-    s.countExpr.scaleSource = 'self_tipo';
-    s.countExpr.scaleDenominator = 10;
-  }
-  s.countExpr[field] = value;
-  if (field === 'scaleSource' && value === 'none' && !s.countExpr.formula && (!s.countExpr.scaleSource2 || s.countExpr.scaleSource2 === 'none')) {
-    s.count = s.countExpr.base || 1;
-    s.countExpr = null;
-  }
-  DIRTY = true;
-  renderEditor();
-}
-
-function setCondField(stepPath, field, value) {
-  const s = resolveContainer(stepPath);
-  if (!s) return;
-  if (!s.condition) s.condition = makeDefaultCond();
-  s.condition[field] = value;
-  DIRTY = true;
-  renderEditor();
-}
-
-function addModifier(targetKind, buffId, bonus) {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR).modifiers.push({ targetKind: targetKind || 'tipo', buffId: buffId || 16, bonus: bonus ?? 1, maxTriggers: 0, passiveInDeck: false });
-  DIRTY = true;
-  renderEditor();
-}
-function delModifier(idx) {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR).modifiers.splice(idx, 1);
-  DIRTY = true;
-  renderEditor();
-}
-function setModField(idx, field, value) {
-  const c = currentCard();
-  if (!c) return;
-  const m = getStarPlan(c, CUR_STAR).modifiers[idx];
-  if (!m) return;
-  m[field] = value;
-  DIRTY = true;
-  renderEditor();
-}
-
-function addTrigger() {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR).triggers.push({ timing: 'turn_start', maxTriggers: 0, passiveInDeck: false, steps: [makeDefaultStep('def')] });
-  DIRTY = true;
-  renderEditor();
-}
-function delTrigger(idx) {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR).triggers.splice(idx, 1);
-  DIRTY = true;
-  renderEditor();
-}
-function setTrigField(idx, field, value) {
-  const c = currentCard();
-  if (!c) return;
-  const t = getStarPlan(c, CUR_STAR).triggers[idx];
-  if (!t) return;
-  t[field] = value;
-  DIRTY = true;
-}
-
-// ── 卡面描述富文本快捷操作（对齐 CardDiy v0.4.3） ────────────────────────
-
-function ensureManualDescEditable() {
-  const c = currentCard();
-  if (!c) return false;
-  if (c.gameplayEffects && c.gameplayEffects.autoGenerateDesc) {
-    c.gameplayEffects.autoGenerateDesc = false;
-    document.getElementById('chkAutoDesc').checked = false;
-    document.getElementById('starDescEditor').readOnly = false;
-    showToast('已切换为手动编辑卡面描述');
-  }
-  return true;
-}
-
-function insertDescSnippet(text) {
-  if (!ensureManualDescEditable()) return;
-  const ta = document.getElementById('starDescEditor');
-  const start = ta.selectionStart || 0;
-  const end = ta.selectionEnd || 0;
-  ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
-  ta.focus();
-  ta.selectionStart = ta.selectionEnd = start + text.length;
-  onStarDescInput();
-}
-
-function wrapOrInsertBold() {
-  if (!ensureManualDescEditable()) return;
-  const ta = document.getElementById('starDescEditor');
-  const start = ta.selectionStart || 0;
-  const end = ta.selectionEnd || 0;
-  if (end > start) {
-    const selected = ta.value.slice(start, end);
-    const nextText = (selected.length >= 2 && selected.startsWith('[') && selected.endsWith(']'))
-      ? selected.slice(1, -1)
-      : ('[' + selected + ']');
-    ta.value = ta.value.slice(0, start) + nextText + ta.value.slice(end);
-    ta.focus();
-    ta.selectionStart = start;
-    ta.selectionEnd = start + nextText.length;
-  } else {
-    const placeholder = '[加粗词]';
-    ta.value = ta.value.slice(0, start) + placeholder + ta.value.slice(end);
-    ta.focus();
-    ta.selectionStart = start + 1;
-    ta.selectionEnd = start + placeholder.length - 1;
-  }
-  onStarDescInput();
-}
-
-function onStarDescKeydown(e) {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
-    e.preventDefault();
-    wrapOrInsertBold();
-  }
-}
-
-function normalizeCustomHex(raw) {
-  let s = String(raw || '').trim();
-  if (!s) return '';
-  if (s[0] !== '#') s = '#' + s;
-  if (/^#[0-9a-fA-F]{3}$/.test(s)) return ('#' + s[1]+s[1]+s[2]+s[2]+s[3]+s[3]).toUpperCase();
-  if (/^#[0-9a-fA-F]{4}$/.test(s)) return ('#' + s[1]+s[1]+s[2]+s[2]+s[3]+s[3]+s[4]+s[4]).toUpperCase();
-  if (/^#[0-9a-fA-F]{6}$/.test(s) || /^#[0-9a-fA-F]{8}$/.test(s)) return s.toUpperCase();
-  return '';
-}
-
-function syncColorSwatchActive(hex) {
-  const norm = (hex || '').toUpperCase();
-  document.querySelectorAll('#colorSwatches .swatch-btn').forEach(btn => {
-    btn.classList.toggle('active', (btn.dataset.hex || '').toUpperCase() === norm);
-  });
-}
-
-function selectCustomColor(hex) {
-  const norm = normalizeCustomHex(hex) || '#9D1022';
-  const picker = document.getElementById('customColorPicker');
-  const hexInput = document.getElementById('customColorHex');
-  if (picker) picker.value = norm.slice(0, 7);
-  if (hexInput) hexInput.value = norm;
-  syncColorSwatchActive(norm);
-}
-
-function onCustomColorPick(val) {
-  const norm = normalizeCustomHex(val) || '#9D1022';
-  const hexInput = document.getElementById('customColorHex');
-  if (hexInput) hexInput.value = norm;
-  syncColorSwatchActive(norm);
-}
-
-function onCustomColorHexInput(val) {
-  const norm = normalizeCustomHex(val);
-  if (norm) {
-    const picker = document.getElementById('customColorPicker');
-    if (picker) picker.value = norm.slice(0, 7);
-    syncColorSwatchActive(norm);
-  }
-}
-
-function wrapOrInsertCustomColor(asBoldKeyword) {
-  if (!ensureManualDescEditable()) return;
-  const hexInput = document.getElementById('customColorHex');
-  const picker = document.getElementById('customColorPicker');
-  const hex = normalizeCustomHex(hexInput ? hexInput.value : '')
-    || normalizeCustomHex(picker ? picker.value : '')
-    || '#9D1022';
-  if (hexInput) hexInput.value = hex;
-  if (picker) picker.value = hex.slice(0, 7);
-  syncColorSwatchActive(hex);
-
-  const open = asBoldKeyword ? '[' : '{';
-  const close = asBoldKeyword ? ']' : '}';
-  const prefix = open + hex + ':';
-  const ta = document.getElementById('starDescEditor');
-  const start = ta.selectionStart || 0;
-  const end = ta.selectionEnd || 0;
-  const selected = ta.value.slice(start, end);
-  if (selected.length > 0) {
-    const wrapped = prefix + selected + close;
-    ta.value = ta.value.slice(0, start) + wrapped + ta.value.slice(end);
-    ta.focus();
-    ta.selectionStart = ta.selectionEnd = start + wrapped.length;
-  } else {
-    const sample = asBoldKeyword ? '自定义词条' : '自定义彩字';
-    const snippet = prefix + sample + close;
-    ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(end);
-    ta.focus();
-    ta.selectionStart = start + prefix.length;
-    ta.selectionEnd = start + prefix.length + sample.length;
-  }
-  onStarDescInput();
-}
-
-function onAutoColorToggle() {
-  const c = currentCard();
-  if (!c) return;
-  c.autoColorNumbers = document.getElementById('chkAutoColorNum').checked;
-  DIRTY = true;
-  schedulePreview(120);
-}
-
-function onFieldChange() {
-  const c = currentCard();
-  if (!c) return;
-  c.enabledInArena = document.getElementById('chkEnabled').checked;
-  DIRTY = true;
-  renderLibrary();
-}
-
-function onAutoDescToggle() {
-  const c = currentCard();
-  if (!c) return;
-  c.gameplayEffects.autoGenerateDesc = document.getElementById('chkAutoDesc').checked;
-  DIRTY = true;
-  renderEditor();
-}
-
-function onEffCostChange() {
-  const c = currentCard();
-  if (!c) return;
-  const a = Number(document.getElementById('effAnimaCost').value) || 0;
-  const h = Number(document.getElementById('effHpCost').value) || 0;
-  if (CUR_STAR === 2) { c.animaCostLv2 = a; c.hpCostLv2 = h; }
-  else if (CUR_STAR === 3) { c.animaCostLv3 = a; c.hpCostLv3 = h; }
-  else { c.animaCost = a; c.hpCost = h; }
-  DIRTY = true;
-}
-
-function onEffCardTypeChange() {
-  const c = currentCard();
-  if (!c) return;
-  c.cardType = document.getElementById('effCardType').value;
-  DIRTY = true;
-  renderLibrary();
-}
-
-function onEffActionAgainChange() {
-  const c = currentCard();
-  if (!c) return;
-  c.actionAgain = document.getElementById('effActionAgain').checked;
-  DIRTY = true;
-}
-
-function onPlanMetaChange() {
-  const c = currentCard();
-  if (!c) return;
-  const p = getStarPlan(c, CUR_STAR);
-  p.chargeQi = Math.max(0, Number(document.getElementById('effChargeQi').value) || 0);
-  p.exhaustUses = Math.max(0, Number(document.getElementById('effExhaustUses').value) || 0);
-  p.isLianBengPassThrough = document.getElementById('effLianBeng').checked;
-  p.isPassiveCard = document.getElementById('effPassiveCard').checked;
-  DIRTY = true;
-}
-
-function onNativeSubcatChange() {
-  const c = currentCard();
-  if (!c) return;
-  getStarPlan(c, CUR_STAR);
-  c.gameplayEffects.nativeSubcategoryOverride = Number(document.getElementById('effNativeSubcat').value) || 0;
-  DIRTY = true;
-}
-
-function onStarDescInput() {
-  const c = currentCard();
-  if (!c || (c.gameplayEffects && c.gameplayEffects.autoGenerateDesc)) return;
-  const key = CUR_STAR === 3 ? 'descLv3' : (CUR_STAR === 2 ? 'descLv2' : 'descLv1');
-  c[key] = document.getElementById('starDescEditor').value;
-  DIRTY = true;
-  schedulePreview(240);
-}
-
-function onVisualChange() {
-  const c = currentCard();
-  if (!c) return;
-  c.name = document.getElementById('visName').value;
-  c.realm = document.getElementById('visRealm').value;
-  c.sect = document.getElementById('visSect').value;
-  c.career = document.getElementById('visCareer').value;
-  c.subcategory = document.getElementById('visSubcat').value;
-  c.skinQuality = document.getElementById('visQuality').value;
-  c.author = document.getElementById('visAuthor').value;
-  c.notes = document.getElementById('visNotes').value;
-  c.artImagePath = document.getElementById('visArtImage').value;
-  c.artCardId = Number(document.getElementById('visArtCardId').value) || 0;
-  DIRTY = true;
-  renderLibrary();
-}
-
-function onTransformInput() {
-  const c = currentCard();
-  if (!c) return;
-  c.artScale = Number(document.getElementById('visScale').value) || 1;
-  c.artOffsetX = Number(document.getElementById('visOffX').value) || 0;
-  c.artOffsetY = Number(document.getElementById('visOffY').value) || 0;
-  document.getElementById('lblScale').textContent = c.artScale.toFixed(2);
-  document.getElementById('lblOffX').textContent = Math.round(c.artOffsetX);
-  document.getElementById('lblOffY').textContent = Math.round(c.artOffsetY);
-  DIRTY = true;
-  schedulePreview(220);
-}
-
-function clearCustomArt() {
-  const c = currentCard();
-  if (!c) return;
-  c.artImagePath = '';
-  c.artScale = 1; c.artOffsetX = 0; c.artOffsetY = 0;
-  DIRTY = true;
-  renderEditor();
-  schedulePreview(80);
-}
-
-async function selectCard(idx) {
-  if (DIRTY) await saveCard(false);
-  const data = await api('/api/card/select', { index: idx });
-  if (data.ok) applyServerState(data, true);
-}
-
-async function createCard() {
-  const data = await api('/api/card/create', {});
-  if (data.ok) applyServerState(data, true);
-}
-
-async function duplicateCard() {
-  const data = await api('/api/card/duplicate', {});
-  if (data.ok) applyServerState(data, true);
-}
-
-async function deleteCard() {
-  if (!confirm('确认删除当前选中的自定义卡牌？')) return;
-  const data = await api('/api/card/delete', {});
-  if (data.ok) applyServerState(data, true);
-}
-
-async function saveCard(toastAndPreview) {
-  const c = currentCard();
-  if (!c) return false;
-  c.starLevel = CUR_STAR;
-  const data = await api('/api/card/update', c);
-  if (data.ok) {
-    applyServerState(data, !!toastAndPreview);
-    if (toastAndPreview) showToast('✅ 已保存并热刷新到练习场');
-    return true;
-  }
-  return false;
-}
-
-async function copyCurrentStarToAll() {
-  if (DIRTY) await saveCard(false);
-  const data = await api('/api/card/copy-star', { sourceStar: CUR_STAR });
-  if (data.ok) {
-    applyServerState(data, true);
-    showToast('已将 ' + CUR_STAR + ' 级效果同步到全部三档');
-  }
-}
-
-function schedulePreview(delayMs) {
-  clearTimeout(PREVIEW_TIMER);
-  PREVIEW_TIMER = setTimeout(requestPreview, delayMs || 150);
-}
-
-async function requestPreview() {
-  const c = currentCard();
-  if (!c) return;
-  const trio = document.getElementById('chkTrio').checked;
-  const data = await api('/api/preview', { star: CUR_STAR, trio, scale: trio ? 1.2 : 1.4, card: c });
-  if (data.ok && data.pngBase64) {
-    document.getElementById('previewStage').innerHTML = '<img src="data:image/png;base64,' + data.pngBase64 + '" />';
-    document.getElementById('previewWarn').textContent = data.warning || '';
-  }
-}
-
-async function dealCurrent(star) { await api('/api/arena/deal', { star }); }
-async function saveAndDeal(star) { await saveCard(false); await dealCurrent(star); }
-async function openArenaGallery() { if (DIRTY) await saveCard(false); await api('/api/arena/gallery', {}); }
-async function hotRefreshArena() { if (DIRTY) await saveCard(false); await api('/api/arena/refresh', {}); }
-async function syncCardDiyLive() { if (DIRTY) await saveCard(false); const d = await api('/api/carddiy/sync-live', {}); if (d.ok) applyServerState(d, true); }
-async function importLatestCardDiy() { const d = await api('/api/carddiy/import-latest', {}); if (d.ok) applyServerState(d, true); }
-async function exportToCardDiyFolder(scope) { if (DIRTY) await saveCard(false); await api('/api/carddiy/export-folder', { scope }); }
-async function openCardDiyFolder(kind) { await api('/api/carddiy/open-folder', { kind }); }
-
-async function searchOfficial() {
-  const q = document.getElementById('officialSearch').value || '';
-  const data = await api('/api/official-cards?q=' + encodeURIComponent(q));
-  if (!data.ok) return;
-  const list = data.items || [];
-  let html = '';
-  for (const it of list) {
-    html += '<div class="official-row" onclick="pickOfficialArt(' + it.baseId + ')">'
-      + '<span><b>' + esc(it.name) + '</b> <span class="muted">(' + esc(it.sect) + ' · ' + esc(it.realm) + ')</span></span>'
-      + '<span class="muted">ID ' + it.baseId + '</span></div>';
-  }
-  if (!html) html = '<div class="muted" style="padding:8px;">没有匹配的原版卡牌</div>';
-  document.getElementById('officialList').innerHTML = html;
-}
-
-function pickOfficialArt(baseId) {
-  const c = currentCard();
-  if (!c) return;
-  c.artCardId = baseId;
-  c.artImagePath = '';
-  DIRTY = true;
-  renderEditor();
-  schedulePreview(80);
-  showToast('已套用原版立绘 ID ' + baseId);
-}
-
-async function onUploadImageFile(input) {
-  const file = input.files && input.files[0];
-  input.value = '';
-  if (!file) return;
-  try {
-    const pngBase64 = await convertImageFileToPngBase64(file);
-    const data = await api('/api/upload-image', { fileName: file.name, base64: pngBase64 });
-    if (data.ok) applyServerState(data, true);
-  } catch (e) {
-    showToast('⚠️ 图片转换失败：' + e.message);
-  }
-}
-
-function convertImageFileToPngBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('无法读取图片'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('图片解码失败'));
-      img.onload = () => {
-        const maxDim = 1024;
-        let w = img.naturalWidth, h = img.naturalHeight;
-        if (w > maxDim || h > maxDim) {
-          const r = Math.min(maxDim / w, maxDim / h);
-          w = Math.max(1, Math.round(w * r));
-          h = Math.max(1, Math.round(h * r));
-        }
-        const cv = document.createElement('canvas');
-        cv.width = w; cv.height = h;
-        cv.getContext('2d').drawImage(img, 0, 0, w, h);
-        resolve(cv.toDataURL('image/png').split(',')[1]);
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-function openJsonModal() { document.getElementById('jsonModal').classList.add('open'); loadExportJson('selected'); }
-function closeJsonModal() { document.getElementById('jsonModal').classList.remove('open'); }
-async function loadExportJson(scope) {
-  if (DIRTY) await saveCard(false);
-  const data = await api('/api/export-json?scope=' + encodeURIComponent(scope));
-  if (data.ok) document.getElementById('jsonText').value = data.json || '';
-}
-async function copyJsonBox() {
-  const txt = document.getElementById('jsonText').value;
-  if (!txt) return;
-  try { await navigator.clipboard.writeText(txt); showToast('已复制到剪贴板'); }
-  catch (e) { document.getElementById('jsonText').select(); document.execCommand('copy'); showToast('已复制'); }
-}
-function downloadJsonBox() {
-  const txt = document.getElementById('jsonText').value;
-  if (!txt) return;
-  const c = currentCard();
-  const fname = ((c && c.name) ? c.name : 'arena_custom_cards') + '.json';
-  const blob = new Blob([txt], { type: 'application/json;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = fname;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-function onLoadJsonFile(input) {
-  const f = input.files && input.files[0];
-  input.value = '';
-  if (!f) return;
-  const r = new FileReader();
-  r.onload = () => { document.getElementById('jsonText').value = r.result || ''; showToast('已载入文件：' + f.name); };
-  r.readAsText(f, 'utf-8');
-}
-async function doImportJson(replace) {
-  const txt = document.getElementById('jsonText').value;
-  if (!txt.trim()) { showToast('⚠️ JSON 内容为空'); return; }
-  const data = await api('/api/import-json', { json: txt, replace });
-  if (data.ok) { applyServerState(data, true); closeJsonModal(); }
-}
-
-const nameInputEl = document.getElementById('visName');
-nameInputEl.addEventListener('compositionstart', () => { IME_COMPOSING = true; });
-nameInputEl.addEventListener('compositionend', () => { IME_COMPOSING = false; onVisualChange(); });
-nameInputEl.addEventListener('input', () => { if (!IME_COMPOSING) onVisualChange(); });
-
-window.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-    e.preventDefault();
-    saveCard(true);
-  }
-});
-
-setInterval(async () => {
-  if (DIRTY) return;
-  try {
-    const resp = await fetch('/api/state', { headers: { 'X-ArenaDiy-Token': TOKEN } });
-    const data = await resp.json();
-    if (data.ok) {
-      STATE.arena = data.arena || {};
-      STATE.cardDiy = data.cardDiy || {};
-      renderStatusPills();
-    }
-  } catch (e) {}
-}, 3000);
-
-loadState(true);
-</script>
+<script src="constants.js"></script>
+<script src="blocks.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

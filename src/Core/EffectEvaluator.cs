@@ -33,6 +33,7 @@ namespace ArenaCardDiy.Core
         int GetLastDelta();
         int GetGrowthValue();
         int GetPlayCount();
+        int GetKeywordPlayedCount(bool enemy, string filterName);
         int RollRandomPercent(bool useGuaXiang);
         int RollRandomRange(int minInclusive, int maxInclusive);
     }
@@ -51,6 +52,7 @@ namespace ArenaCardDiy.Core
         public int QiShiMult = 1;
         public int JianYiMult = 1;
         public string Mode;
+        public string FilterName;
         public int GridA;
         public int GridB;
     }
@@ -81,6 +83,7 @@ namespace ArenaCardDiy.Core
         void ModifyActionAgainCap(bool enemy, int delta, bool turnOnly);
         void SkipTurn(bool enemy, int turns);
         void SkipNextCard(bool enemy, int count);
+        void JumpToSlot(bool enemy, string mode, int slotOrCount, string filterName);
         void ReversePlayOrder(bool enemy);
         void SwapCards(bool enemy, string mode, int gridA, int gridB);
         void AddDebuffPotency(bool enemy, string debuffKind, int deltaPct);
@@ -311,7 +314,7 @@ namespace ArenaCardDiy.Core
 
             if (expr.HasTerm1)
             {
-                int srcVal = ReadScaleSource(expr.ScaleSource, expr.ScaleBuffId, state);
+                int srcVal = ReadScaleSource(expr.ScaleSource, expr.ScaleBuffId, expr.ScaleFilter, state);
                 if (srcVal < 0) srcVal = 0;
 
                 int den = expr.ScaleDenominator < 1 ? 1 : expr.ScaleDenominator;
@@ -335,7 +338,7 @@ namespace ArenaCardDiy.Core
 
             if (expr.HasTerm2)
             {
-                int srcVal2 = ReadScaleSource(expr.ScaleSource2, expr.ScaleBuffId2, state);
+                int srcVal2 = ReadScaleSource(expr.ScaleSource2, expr.ScaleBuffId2, expr.ScaleFilter2, state);
                 if (srcVal2 < 0) srcVal2 = 0;
                 int den2 = expr.ScaleDenominator2 < 1 ? 1 : expr.ScaleDenominator2;
                 long scaled2 = ((long)srcVal2 * (long)expr.ScaleNumerator2) / den2;
@@ -481,6 +484,11 @@ namespace ArenaCardDiy.Core
                 op.GridA = step.GridA;
                 op.GridB = step.GridB;
             }
+            else if (k == EffectCatalog.ActJumpSlot)
+            {
+                op.Mode = step.JumpMode;
+                op.FilterName = step.FilterName ?? "";
+            }
             return op;
         }
 
@@ -556,6 +564,10 @@ namespace ArenaCardDiy.Core
             {
                 int skipCnt = op.Value <= 0 ? 1 : op.Value;
                 sink.SkipNextCard(op.TargetEnemy, skipCnt);
+            }
+            else if (k == EffectCatalog.ActJumpSlot)
+            {
+                sink.JumpToSlot(op.TargetEnemy, op.Mode ?? EffectCatalog.JumpToSlot, op.Value, op.FilterName ?? "");
             }
             else if (k == EffectCatalog.ActReverseOrder)
             {
@@ -643,7 +655,7 @@ namespace ArenaCardDiy.Core
             return executed;
         }
 
-        static int ReadScaleSource(string source, int buffId, IBattleEffectState state)
+        static int ReadScaleSource(string source, int buffId, string filter, IBattleEffectState state)
         {
             if (source == EffectCatalog.ScaleSelfBuff) return state.GetBuff(false, buffId);
             if (source == EffectCatalog.ScaleEnemyBuff) return state.GetBuff(true, buffId);
@@ -684,6 +696,7 @@ namespace ArenaCardDiy.Core
             if (source == EffectCatalog.ScaleLastDelta) return state.GetLastDelta();
             if (source == EffectCatalog.ScaleGrowth) return state.GetGrowthValue();
             if (source == EffectCatalog.ScalePlayCount) return state.GetPlayCount();
+            if (source == EffectCatalog.ScaleKeywordPlayed) return state.GetKeywordPlayedCount(false, filter ?? "");
             return 0;
         }
 

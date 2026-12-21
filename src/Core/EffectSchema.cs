@@ -14,6 +14,7 @@ namespace ArenaCardDiy.Core
         public string ScaleOp = EffectCatalog.ArithAdd; // "+" | "-" | "*" | "/"
         public string ScaleSource = EffectCatalog.ScaleNone;
         public int ScaleBuffId = EffectCatalog.BuffJianYi;
+        public string ScaleFilter = "";
         public int ScaleNumerator = 1;
         public int ScaleDenominator = 1;
         public int ScaleCap = 0; // <= 0 表示无上限
@@ -23,6 +24,7 @@ namespace ArenaCardDiy.Core
         public string ScaleOp2 = EffectCatalog.ArithAdd;
         public string ScaleSource2 = EffectCatalog.ScaleNone;
         public int ScaleBuffId2 = EffectCatalog.BuffNeiShang;
+        public string ScaleFilter2 = "";
         public int ScaleNumerator2 = 1;
         public int ScaleDenominator2 = 1;
 
@@ -43,6 +45,7 @@ namespace ArenaCardDiy.Core
             copy.ScaleOp = ScaleOp;
             copy.ScaleSource = ScaleSource;
             copy.ScaleBuffId = ScaleBuffId;
+            copy.ScaleFilter = ScaleFilter ?? "";
             copy.ScaleNumerator = ScaleNumerator;
             copy.ScaleDenominator = ScaleDenominator;
             copy.ScaleCap = ScaleCap;
@@ -50,6 +53,7 @@ namespace ArenaCardDiy.Core
             copy.ScaleOp2 = ScaleOp2;
             copy.ScaleSource2 = ScaleSource2;
             copy.ScaleBuffId2 = ScaleBuffId2;
+            copy.ScaleFilter2 = ScaleFilter2 ?? "";
             copy.ScaleNumerator2 = ScaleNumerator2;
             copy.ScaleDenominator2 = ScaleDenominator2;
             copy.Formula = Formula ?? "";
@@ -63,6 +67,8 @@ namespace ArenaCardDiy.Core
             ScaleOp = EffectCatalog.NormalizeArithOp(ScaleOp);
             ScaleSource = EffectCatalog.NormalizeScaleSource(ScaleSource);
             if (ScaleBuffId <= 0) ScaleBuffId = EffectCatalog.BuffJianYi;
+            ScaleFilter = ScaleFilter != null ? ScaleFilter.Trim() : "";
+            if (ScaleFilter.Length > 24) ScaleFilter = ScaleFilter.Substring(0, 24);
             if (ScaleNumerator < -999) ScaleNumerator = -999;
             if (ScaleNumerator > 999) ScaleNumerator = 999;
             if (ScaleDenominator < 1) ScaleDenominator = 1;
@@ -73,6 +79,8 @@ namespace ArenaCardDiy.Core
             ScaleOp2 = EffectCatalog.NormalizeArithOp(ScaleOp2);
             ScaleSource2 = EffectCatalog.NormalizeScaleSource(ScaleSource2);
             if (ScaleBuffId2 <= 0) ScaleBuffId2 = EffectCatalog.BuffNeiShang;
+            ScaleFilter2 = ScaleFilter2 != null ? ScaleFilter2.Trim() : "";
+            if (ScaleFilter2.Length > 24) ScaleFilter2 = ScaleFilter2.Substring(0, 24);
             if (ScaleNumerator2 < -999) ScaleNumerator2 = -999;
             if (ScaleNumerator2 > 999) ScaleNumerator2 = 999;
             if (ScaleDenominator2 < 1) ScaleDenominator2 = 1;
@@ -183,6 +191,7 @@ namespace ArenaCardDiy.Core
         public string PotencyTarget = EffectCatalog.PotencyXuRuo;    // ActDebuffPotency：xuruo | pozhan
         public string Scope = EffectCatalog.ScopeBattle;             // ActActionAgainCap：battle | turn
         public string SwapMode = EffectCatalog.SwapNext;             // ActSwapCards：next | prev | first_last | custom
+        public string JumpMode = EffectCatalog.JumpToSlot;           // ActJumpSlot：slot | prev | next | keyword
         public int GridA = 1;                                        // ActSwapCards(custom)：1..8
         public int GridB = 2;                                        // ActSwapCards(custom)：1..8
         public ConditionSpec Condition = new ConditionSpec();        // ActIf 条件；或 ActSpend 可选「满足此条件时不消耗资源但仍走成功分支」
@@ -216,6 +225,7 @@ namespace ArenaCardDiy.Core
             s.PotencyTarget = PotencyTarget;
             s.Scope = Scope;
             s.SwapMode = SwapMode;
+            s.JumpMode = JumpMode;
             s.GridA = GridA;
             s.GridB = GridB;
             s.Condition = Condition != null ? Condition.Clone() : new ConditionSpec();
@@ -279,6 +289,7 @@ namespace ArenaCardDiy.Core
             PotencyTarget = EffectCatalog.NormalizePotencyTarget(PotencyTarget);
             Scope = EffectCatalog.NormalizeScope(Scope);
             SwapMode = EffectCatalog.NormalizeSwapMode(SwapMode);
+            JumpMode = EffectCatalog.NormalizeJumpMode(JumpMode);
             if (GridA < 1) GridA = 1;
             if (GridA > 8) GridA = 8;
             if (GridB < 1) GridB = 1;
@@ -366,6 +377,7 @@ namespace ArenaCardDiy.Core
     public sealed class TriggerHook
     {
         public string Timing = EffectCatalog.TrigTurnStart;
+        public string FilterName = ""; // before_card / after_card / enemy_before_card / enemy_after_card 匹配牌名或类别关键词（空=任意牌）
         public int MaxTriggers = 0; // 0 = 不限次数
         public bool PassiveInDeck = false;
         public readonly List<EffectStep> Steps = new List<EffectStep>();
@@ -374,6 +386,7 @@ namespace ArenaCardDiy.Core
         {
             var h = new TriggerHook();
             h.Timing = Timing;
+            h.FilterName = FilterName ?? "";
             h.MaxTriggers = MaxTriggers;
             h.PassiveInDeck = PassiveInDeck;
             for (int i = 0; i < Steps.Count; i++)
@@ -386,6 +399,8 @@ namespace ArenaCardDiy.Core
         public void Normalize()
         {
             Timing = EffectCatalog.NormalizeTiming(Timing);
+            FilterName = FilterName != null ? FilterName.Trim() : "";
+            if (FilterName.Length > 24) FilterName = FilterName.Substring(0, 24);
             if (MaxTriggers < 0) MaxTriggers = 0;
             if (MaxTriggers > 99) MaxTriggers = 99;
             for (int i = Steps.Count - 1; i >= 0; i--)
@@ -401,12 +416,13 @@ namespace ArenaCardDiy.Core
     }
 
     /// <summary>
-    /// 持续属性/Buff 增益修改器（例如锟铻劲环：「每次加体魄或气势时额外多加 1 点」；支持被动在牌组即生效）。
+    /// 持续属性/Buff 增益修改器（例如锟铻劲环：「每次加体魄或气势时额外多加 1 点」；支持可选牌名过滤与被动在牌组即生效）。
     /// </summary>
     public sealed class StatModifierHook
     {
         public string TargetKind = EffectCatalog.ModTiPo;
         public int BuffId = EffectCatalog.BuffQiShi;
+        public string FilterName = ""; // 可选：仅在打出含该关键词的牌期间生效（空=始终生效）
         public int Bonus = 1;
         public int MaxTriggers = 0; // 0 = 本场不限次数
         public bool PassiveInDeck = false;
@@ -416,6 +432,7 @@ namespace ArenaCardDiy.Core
             var m = new StatModifierHook();
             m.TargetKind = TargetKind;
             m.BuffId = BuffId;
+            m.FilterName = FilterName ?? "";
             m.Bonus = Bonus;
             m.MaxTriggers = MaxTriggers;
             m.PassiveInDeck = PassiveInDeck;
@@ -426,6 +443,8 @@ namespace ArenaCardDiy.Core
         {
             TargetKind = EffectCatalog.NormalizeModifierTarget(TargetKind);
             if (BuffId <= 0) BuffId = EffectCatalog.BuffQiShi;
+            FilterName = FilterName != null ? FilterName.Trim() : "";
+            if (FilterName.Length > 24) FilterName = FilterName.Substring(0, 24);
             if (Bonus < -999) Bonus = -999;
             if (Bonus > 999) Bonus = 999;
             if (Bonus == 0) Bonus = 1;

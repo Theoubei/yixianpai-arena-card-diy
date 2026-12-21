@@ -217,6 +217,41 @@ namespace ArenaCardDiy.Core
             return true;
         }
 
+        public int DeleteByVisualIds(IList<string> visualIds)
+        {
+            if (visualIds == null || visualIds.Count == 0 || _cards.Count == 0) return 0;
+            string prevSelectedId = SelectedCard != null ? SelectedCard.Visual.Id : "";
+            int removed = 0;
+            for (int i = _cards.Count - 1; i >= 0; i--)
+            {
+                string cid = _cards[i].Visual.Id;
+                bool match = false;
+                for (int j = 0; j < visualIds.Count; j++)
+                {
+                    if (string.Equals(cid, visualIds[j], StringComparison.OrdinalIgnoreCase))
+                    {
+                        match = true;
+                        break;
+                    }
+                }
+                if (match)
+                {
+                    _cards.RemoveAt(i);
+                    removed++;
+                }
+            }
+            if (_cards.Count == 0)
+            {
+                _selectedIndex = -1;
+            }
+            else
+            {
+                int found = FindIndexByVisualId(prevSelectedId);
+                _selectedIndex = found >= 0 ? found : (_selectedIndex >= _cards.Count ? _cards.Count - 1 : (_selectedIndex < 0 ? 0 : _selectedIndex));
+            }
+            return removed;
+        }
+
         public PlayableCard AddCard(PlayableCard card)
         {
             return AddCardInternal(card);

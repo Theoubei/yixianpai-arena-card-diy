@@ -2,11 +2,13 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using ArenaCardDiy.Core;
 using CardDiy.Core;
 using CardDiy.Game;
 using Proto;
 using UnityEngine;
+using UnityEngine.UI;
 using Yx.ModSdk;
 using Yx.ModSdk.Hosting;
 using Yx.Shared;
@@ -31,11 +33,31 @@ namespace ArenaCardDiy.Game
     {
         public const string CardDiyModId = "com.cuanbei.carddiy";
         public const string CardDiyLibraryKey = "libraryJson";
+        const int InGameArtMaxDim = 256;
+        const int MaxInGameCacheEntries = 48;
+
+        sealed class InGameArtEntry
+        {
+            public string FileName;
+            public Texture2D Texture;
+            public Sprite Sprite;
+            public bool Failed;
+        }
+
+        sealed class PendingArtBind
+        {
+            public string FileName;
+            public Image TargetImage;
+            public Action<Sprite> OnReady;
+        }
 
         readonly ModContext _ctx;
         string _cachedFolder = "CardDiy";
         CustomArtLoader _artLoader;
         OffscreenCardStudio _studio;
+        readonly List<InGameArtEntry> _inGameArtCache = new List<InGameArtEntry>();
+        readonly List<string> _decodeQueue = new List<string>();
+        readonly List<PendingArtBind> _pendingBinds = new List<PendingArtBind>();
 
         public CardDiyBridge(ModContext ctx)
         {
@@ -87,6 +109,7 @@ namespace ArenaCardDiy.Game
         public void Tick()
         {
             if (_studio != null) _studio.Tick();
+            PumpOneInGameArtDecode();
         }
 
         public void Dispose()
@@ -101,6 +124,188 @@ namespace ArenaCardDiy.Game
                 _artLoader.DisposeAll();
                 _artLoader = null;
             }
+            DisposeInGameArtCache();
+        }
+
+        /// <summary>
+        /// 极速非阻塞局内立绘加载（最大 256px，比 1024px 少 16 倍像素）：
+        ///   - 已缓存时零磁盘 IO、0ms 直接回调；
+        ///   - 未缓存时入队并在主线程每帧最多解码 1 张，彻底消除打开自定义图鉴时的卡顿。
+        /// </summary>
+        public void RequestInGameArtAsync(string artImagePath, Image targetImage, Action<Sprite> onReady)
+        {
+            if (string.IsNullOrEmpty(artImagePath)) return;
+            string key = artImagePath.Trim();
+            if (key.Length == 0) return;
+
+            InGameArtEntry cached = FindInGameArtEntry(key);
+            if (cached != null)
+            {
+                if (!cached.Failed && cached.Sprite != null && onReady != null)
+                {
+                    onReady(cached.Sprite);
+                }
+                return;
+            }
+
+            if (targetImage != null && onReady != null)
+            {
+                // 同一个 Image 只保留最新一次绑定，避免对象池复用串图
+                for (int i = _pendingBinds.Count - 1; i >= 0; i--)
+                {
+                    if (_pendingBinds[i].TargetImage == targetImage)
+                    {
+                        _pendingBinds.RemoveAt(i);
+                    }
+                }
+                var bind = new PendingArtBind();
+                bind.FileName = key;
+                bind.TargetImage = targetImage;
+                bind.OnReady = onReady;
+                _pendingBinds.Add(bind);
+            }
+
+            EnqueueDecodeKey(key);
+        }
+
+        /// <summary>
+        /// 进入练习场时后台逐帧预热已启用自定义牌的 PNG 立绘，打开图鉴时瞬开零等待。
+        /// </summary>
+        public void PrewarmInGameArts(IList<PlayableCard> cards)
+        {
+            if (cards == null) return;
+            for (int i = 0; i < cards.Count; i++)
+            {
+                PlayableCard c = cards[i];
+                if (c == null || !c.EnabledInArena || c.Visual == null) continue;
+                if (!string.IsNullOrEmpty(c.Visual.ArtImagePath))
+                {
+                    EnqueueDecodeKey(c.Visual.ArtImagePath.Trim());
+                }
+                if (c.Visual.FusionEnabled && !string.IsNullOrEmpty(c.Visual.ArtBImagePath))
+                {
+                    EnqueueDecodeKey(c.Visual.ArtBImagePath.Trim());
+                }
+            }
+        }
+
+        void EnqueueDecodeKey(string key)
+        {
+            if (string.IsNullOrEmpty(key) || FindInGameArtEntry(key) != null) return;
+            for (int i = 0; i < _decodeQueue.Count; i++)
+            {
+                if (string.Equals(_decodeQueue[i], key, StringComparison.OrdinalIgnoreCase)) return;
+            }
+            _decodeQueue.Add(key);
+        }
+
+        void PumpOneInGameArtDecode()
+        {
+            if (_decodeQueue.Count == 0) return;
+            string key = _decodeQueue[0];
+            _decodeQueue.RemoveAt(0);
+
+            InGameArtEntry entry = FindInGameArtEntry(key);
+            if (entry == null)
+            {
+                entry = DecodeInGameArtEntry(key);
+                if (_inGameArtCache.Count >= MaxInGameCacheEntries)
+                {
+                    DestroyInGameArtEntry(_inGameArtCache[0]);
+                    _inGameArtCache.RemoveAt(0);
+                }
+                _inGameArtCache.Add(entry);
+            }
+
+            for (int i = _pendingBinds.Count - 1; i >= 0; i--)
+            {
+                PendingArtBind b = _pendingBinds[i];
+                if (!string.Equals(b.FileName, key, StringComparison.OrdinalIgnoreCase)) continue;
+                _pendingBinds.RemoveAt(i);
+                if (!entry.Failed && entry.Sprite != null && b.TargetImage != null && b.OnReady != null)
+                {
+                    try { b.OnReady(entry.Sprite); }
+                    catch (Exception) { }
+                }
+            }
+        }
+
+        InGameArtEntry DecodeInGameArtEntry(string key)
+        {
+            var entry = new InGameArtEntry();
+            entry.FileName = key;
+            entry.Failed = true;
+
+            try
+            {
+                string fullPath;
+                string normName;
+                string resolveErr;
+                if (!DiyFileStorage.TryResolveManagedImagePath(_cachedFolder, key, out fullPath, out normName, out resolveErr))
+                    return entry;
+                if (!File.Exists(fullPath)) return entry;
+
+                byte[] bytes = File.ReadAllBytes(fullPath);
+                PngDecodedImage decoded;
+                string decErr;
+                if (!PngDecoder.Decode(bytes, InGameArtMaxDim, out decoded, out decErr))
+                    return entry;
+
+                int w = decoded.Width;
+                int h = decoded.Height;
+                Color32[] pixels = new Color32[w * h];
+                byte[] rgba = decoded.Rgba;
+                for (int y = 0; y < h; y++)
+                {
+                    int srcRow = (h - 1 - y) * w;
+                    int dstRow = y * w;
+                    for (int x = 0; x < w; x++)
+                    {
+                        int si = (srcRow + x) * 4;
+                        pixels[dstRow + x] = new Color32(rgba[si], rgba[si + 1], rgba[si + 2], rgba[si + 3]);
+                    }
+                }
+
+                var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                tex.wrapMode = TextureWrapMode.Clamp;
+                tex.filterMode = FilterMode.Bilinear;
+                tex.SetPixels32(pixels);
+                tex.Apply(false, false);
+
+                entry.Texture = tex;
+                entry.Sprite = Sprite.Create(tex, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 100f);
+                entry.Failed = false;
+            }
+            catch (Exception) { }
+            return entry;
+        }
+
+        InGameArtEntry FindInGameArtEntry(string key)
+        {
+            for (int i = 0; i < _inGameArtCache.Count; i++)
+            {
+                if (string.Equals(_inGameArtCache[i].FileName, key, StringComparison.OrdinalIgnoreCase))
+                    return _inGameArtCache[i];
+            }
+            return null;
+        }
+
+        void DisposeInGameArtCache()
+        {
+            _decodeQueue.Clear();
+            _pendingBinds.Clear();
+            for (int i = 0; i < _inGameArtCache.Count; i++)
+            {
+                DestroyInGameArtEntry(_inGameArtCache[i]);
+            }
+            _inGameArtCache.Clear();
+        }
+
+        static void DestroyInGameArtEntry(InGameArtEntry e)
+        {
+            if (e == null) return;
+            if (e.Sprite != null) { try { UnityEngine.Object.Destroy(e.Sprite); } catch (Exception) { } }
+            if (e.Texture != null) { try { UnityEngine.Object.Destroy(e.Texture); } catch (Exception) { } }
         }
 
         public bool TryReadLiveLibraryJson(out string json, out string error)
@@ -147,7 +352,11 @@ namespace ArenaCardDiy.Game
         {
             string fullPath;
             bool ok = DiyFileStorage.SaveManagedImagePng(ExportFolderName, fileName, pngBytes, out savedName, out fullPath, out error);
-            if (ok && _artLoader != null) _artLoader.DisposeAll();
+            if (ok)
+            {
+                if (_artLoader != null) _artLoader.DisposeAll();
+                DisposeInGameArtCache();
+            }
             return ok;
         }
 
@@ -229,6 +438,7 @@ namespace ArenaCardDiy.Game
                 _cachedFolder = resolved;
                 if (_artLoader != null) { _artLoader.DisposeAll(); _artLoader = null; }
                 if (_studio != null) { _studio.Dispose(); _studio = null; }
+                DisposeInGameArtCache();
             }
         }
 
