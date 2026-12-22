@@ -622,6 +622,7 @@ namespace ArenaCardDiy.Game
             enc.RegisteredOnPlaySeq = _playSeq;
             enc.BaseCardId = baseCardId;
             _activeEnchants.Add(enc);
+            RefreshStatusHud(owner);
         }
 
         void RegisterAttackEnchant(BattleCharacter owner, int charges, int bonusDamage, bool ignoreDef, int qiShiMult, int jianYiMult, List<EffectStep> onHitSteps, int baseCardId)
@@ -638,6 +639,7 @@ namespace ArenaCardDiy.Game
             enc.RegisteredOnPlaySeq = _playSeq;
             enc.BaseCardId = baseCardId;
             _activeAttackEnchants.Add(enc);
+            RefreshStatusHud(owner);
         }
 
         bool IsCardLianBengPassThrough(CardConfig cfg)
@@ -736,6 +738,7 @@ namespace ArenaCardDiy.Game
                     {
                         enc.RemainingCharges--;
                         if (enc.RemainingCharges <= 0) _activeEnchants.RemoveAt(i);
+                        RefreshStatusHud(frame.Src);
                     }
 
                     var adapter = new BattleEffectAdapter(this, frame.Src, frame.Dst, frame.Action, frame.CardItem, frame, enc.BaseCardId);

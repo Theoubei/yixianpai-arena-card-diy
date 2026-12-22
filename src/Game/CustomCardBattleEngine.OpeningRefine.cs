@@ -283,38 +283,61 @@ namespace ArenaCardDiy.Game
             CardActionBase action = h.Instance as CardActionBase;
             if (action == null || action.cardConfig == null || h.Args == null || h.Args.Length < 2) return true;
             CardConfig cfg = action.cardConfig;
-            if (!PlayableCard.IsCustomCardId(cfg.id)) return true;
+            bool isCustom = PlayableCard.IsCustomCardId(cfg.id);
+            if (!isCustom && _activeCostSubs.Count == 0) return true;
 
             BattleCharacter src = h.Args[0] as BattleCharacter;
             BattleCharacter dst = h.Args[1] as BattleCharacter;
             if (src == null || dst == null) return true;
 
-            PlayableCard card = _registry.FindByRuntimeCardId(cfg.id);
-            if (card == null) return true;
-            int star = PlayableCard.ExtractStar(cfg.id);
-            int rStar;
-            StarEffectPlan plan = card.Effects.ResolvePlanForStar(star, out rStar);
-            if (plan == null || plan.CostWaives.Count == 0) return true;
-
-            int baseId = PlayableCard.ExtractBaseId(cfg.id);
-            var adapter = new BattleEffectAdapter(this, src, dst, action, action.cardItem, null, baseId);
             bool waiveAnima = false;
             bool waiveHp = false;
-            for (int i = 0; i < plan.CostWaives.Count; i++)
+            if (isCustom)
             {
-                CostWaiveRule rule = plan.CostWaives[i];
-                if (rule == null) continue;
-                if (rule.WaiveTarget != EffectCatalog.WaiveAnima
-                    && rule.WaiveTarget != EffectCatalog.WaiveHp
-                    && rule.WaiveTarget != EffectCatalog.WaiveAllCosts)
+                PlayableCard card = _registry.FindByRuntimeCardId(cfg.id);
+                if (card != null)
                 {
-                    continue;
+                    int star = PlayableCard.ExtractStar(cfg.id);
+                    int rStar;
+                    StarEffectPlan plan = card.Effects.ResolvePlanForStar(star, out rStar);
+                    if (plan != null && plan.CostWaives.Count > 0)
+                    {
+                        int baseId = PlayableCard.ExtractBaseId(cfg.id);
+                        var adapter = new BattleEffectAdapter(this, src, dst, action, action.cardItem, null, baseId);
+                        for (int i = 0; i < plan.CostWaives.Count; i++)
+                        {
+                            CostWaiveRule rule = plan.CostWaives[i];
+                            if (rule == null) continue;
+                            if (rule.WaiveTarget != EffectCatalog.WaiveAnima
+                                && rule.WaiveTarget != EffectCatalog.WaiveHp
+                                && rule.WaiveTarget != EffectCatalog.WaiveAllCosts)
+                            {
+                                continue;
+                            }
+                            if (!EffectEvaluator.EvaluateCondition(rule.Condition, adapter)) continue;
+                            if (rule.WaiveTarget == EffectCatalog.WaiveAnima || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
+                                waiveAnima = true;
+                            if (rule.WaiveTarget == EffectCatalog.WaiveHp || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
+                                waiveHp = true;
+                        }
+                    }
                 }
-                if (!EffectEvaluator.EvaluateCondition(rule.Condition, adapter)) continue;
-                if (rule.WaiveTarget == EffectCatalog.WaiveAnima || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
+            }
+
+            // 耗灵气改为消耗指定资源/Buff（同时覆盖官方与自定义卡牌，如「“木灵”牌耗灵气时改为消耗1层加攻」）
+            ActiveCostSub matchedSub = null;
+            if (!waiveAnima && cfg.anima < 0 && _activeCostSubs.Count > 0)
+            {
+                for (int i = 0; i < _activeCostSubs.Count; i++)
+                {
+                    ActiveCostSub sub = _activeCostSubs[i];
+                    if (sub.Owner != src) continue;
+                    if (!MatchesCardFilter(src, cfg, action.cardItem, sub.FilterName)) continue;
+                    if (!HasSubResource(src, sub.Resource, sub.BuffId, sub.CostAmount)) continue;
+                    matchedSub = sub;
                     waiveAnima = true;
-                if (rule.WaiveTarget == EffectCatalog.WaiveHp || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
-                    waiveHp = true;
+                    break;
+                }
             }
 
             if (!waiveAnima && !waiveHp) return true;
@@ -327,6 +350,13 @@ namespace ArenaCardDiy.Game
                 pw.TouchedAnima = true;
                 pw.SavedAnima = cfg.anima;
                 cfg.anima = 0;
+                if (matchedSub != null)
+                {
+                    pw.SubSrc = src;
+                    pw.SubResource = matchedSub.Resource;
+                    pw.SubBuffId = matchedSub.BuffId;
+                    pw.SubAmount = matchedSub.CostAmount;
+                }
             }
             if (waiveHp && cfg.hpCost > 0)
             {
@@ -346,10 +376,18 @@ namespace ArenaCardDiy.Game
             if (_pendingWaives.Count == 0) return;
             CardActionBase action = h.Instance as CardActionBase;
             bool animaPassed = false;
-            if (h.Result != null)
+            if (h.Result is CardActionExecuteResult)
             {
-                try { animaPassed = Convert.ToInt32(h.Result, CultureInfo.InvariantCulture) == 1; }
-                catch (Exception) { }
+                animaPassed = (CardActionExecuteResult)h.Result == CardActionExecuteResult.Succeed;
+            }
+            else if (h.Result is int)
+            {
+                animaPassed = (int)h.Result == (int)CardActionExecuteResult.Succeed;
+            }
+            else if (h.Result != null)
+            {
+                string rs = h.Result.ToString();
+                animaPassed = rs == "Succeed" || rs == "1";
             }
 
             for (int i = _pendingWaives.Count - 1; i >= 0; i--)
@@ -360,6 +398,11 @@ namespace ArenaCardDiy.Game
                 {
                     pw.Config.anima = pw.SavedAnima;
                     pw.TouchedAnima = false;
+                }
+                if (animaPassed && pw.SubSrc != null && pw.SubAmount > 0)
+                {
+                    DeductSubResource(pw.SubSrc, pw.SubResource, pw.SubBuffId, pw.SubAmount);
+                    pw.SubSrc = null;
                 }
                 if (!animaPassed && pw.TouchedHpCost && pw.Config != null)
                 {
@@ -372,6 +415,26 @@ namespace ArenaCardDiy.Game
                 }
                 break;
             }
+        }
+
+        static bool HasSubResource(BattleCharacter c, string resource, int buffId, int need)
+        {
+            if (c == null || need <= 0) return false;
+            if (resource == EffectCatalog.ResHp) return c.battleTempData != null && c.battleTempData.hp > need;
+            if (resource == EffectCatalog.ResDef) return c.battleTempData != null && c.battleTempData.def >= need;
+            if (resource == EffectCatalog.ResTiPo) return c.GetBuffValue(BuffType.TiPo) >= need;
+            if (resource == EffectCatalog.ResAnima) return c.battleTempData != null && c.battleTempData.anima >= need;
+            return buffId > 0 && c.GetBuffValue((BuffType)buffId) >= need;
+        }
+
+        static void DeductSubResource(BattleCharacter c, string resource, int buffId, int amount)
+        {
+            if (c == null || amount <= 0) return;
+            if (resource == EffectCatalog.ResHp) c.ModifyHp(-amount, 0f, false, 0, true);
+            else if (resource == EffectCatalog.ResDef) c.ModifyDef(-amount, true, "FX_Def");
+            else if (resource == EffectCatalog.ResTiPo) c.ModifyTiPo(-amount);
+            else if (resource == EffectCatalog.ResAnima) c.ModifyAnima(-amount, true);
+            else if (buffId > 0) c.ModifyBuffValue((BuffType)buffId, -amount);
         }
 
         void RestorePendingWaiveForAction(CardActionBase action)

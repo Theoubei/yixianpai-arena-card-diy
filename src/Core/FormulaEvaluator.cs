@@ -319,6 +319,7 @@ namespace ArenaCardDiy.Core
             if (name == "played_yunjian") return s.GetKeywordPlayedCount(false, "云剑");
             if (name == "played_bengquan") return s.GetKeywordPlayedCount(false, "崩拳");
             if (name == "played_lingjian") return s.GetKeywordPlayedCount(false, "灵剑");
+            if (name == "deck_cards") return s.GetDeckKeywordCount(false, "");
             return 0.0;
         }
 

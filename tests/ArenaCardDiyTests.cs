@@ -40,6 +40,12 @@ namespace ArenaCardDiy.Tests
         public readonly Dictionary<int, int> SelfBuffs = new Dictionary<int, int>();
         public readonly Dictionary<int, int> EnemyBuffs = new Dictionary<int, int>();
         public readonly Dictionary<string, int> KeywordPlays = new Dictionary<string, int>();
+        public readonly Dictionary<string, int> DeckKeywords = new Dictionary<string, int>();
+        public readonly List<string> RegisteredAliases = new List<string>();
+        public readonly List<string> RegisteredCostSubs = new List<string>();
+        public readonly List<string> RegisteredTimedTriggers = new List<string>();
+        public int DealtDamageEnemy;
+        public int DealtDamageSelf;
         public bool GrantedActionAgain;
         public int SelfActionAgainCapDelta;
         public int EnemyActionAgainCapDelta;
@@ -136,6 +142,12 @@ namespace ArenaCardDiy.Tests
             int v;
             return KeywordPlays.TryGetValue(key, out v) ? v : 0;
         }
+        public int GetDeckKeywordCount(bool enemy, string filterName)
+        {
+            string key = (enemy ? "enemy:" : "self:") + (filterName ?? "");
+            int v;
+            return DeckKeywords.TryGetValue(key, out v) ? v : 0;
+        }
 
         public int RollRandomPercent(bool useGuaXiang)
         {
@@ -173,6 +185,20 @@ namespace ArenaCardDiy.Tests
         public void ApplyDirectDamage(bool enemy, int amount)
         {
             if (enemy) EnemyHp -= amount; else SelfHp -= amount;
+        }
+
+        public void ApplyDealDamage(bool enemy, int amount)
+        {
+            if (enemy) { DealtDamageEnemy += amount; EnemyHp -= amount; }
+            else { DealtDamageSelf += amount; SelfHp -= amount; }
+        }
+
+        public int ApplyLoseHpAndMaxHp(bool enemy, int amount)
+        {
+            if (amount <= 0) return 0;
+            if (enemy) { EnemyHp -= amount; EnemyMaxHp -= amount; }
+            else { SelfHp -= amount; SelfMaxHp -= amount; }
+            return amount;
         }
 
         public void ApplyMaxHp(bool enemy, int delta)
@@ -322,6 +348,21 @@ namespace ArenaCardDiy.Tests
                 + bonusDamage.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":"
                 + (ignoreDef ? "ign" : "def") + ":"
                 + (onHitSteps != null ? onHitSteps.Count : 0).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        public void RegisterStatAlias(bool enemy, string sourceStat, int targetBuffId, int durationTurns)
+        {
+            RegisteredAliases.Add((enemy ? "enemy:" : "self:") + sourceStat + "->" + targetBuffId + ":" + durationTurns);
+        }
+
+        public void RegisterCostSub(string filterName, string resource, int buffId, int costAmount, int durationTurns)
+        {
+            RegisteredCostSubs.Add((filterName ?? "") + ":" + resource + ":" + buffId + ":" + costAmount + ":" + durationTurns);
+        }
+
+        public void RegisterTimedTrigger(string timing, string filterName, int threshold, int durationTurns, List<EffectStep> steps)
+        {
+            RegisteredTimedTriggers.Add(timing + ":" + threshold + ":" + durationTurns + ":" + (steps != null ? steps.Count : 0));
         }
 
         public void GrantActionAgain() { GrantedActionAgain = true; }
@@ -1065,6 +1106,116 @@ namespace ArenaCardDiy.Tests
             Assert.Equal(2, removed);
             Assert.Equal(1, lib.Count);
             Assert.Equal(0, lib.SelectedIndex);
+        }
+
+        [Fact]
+        public void V050_FiveElementCards_AllFiveEffects_And_JsonRoundTrip()
+        {
+            // 1. 水灵·天瀑落：灵气+6，水灵：灵气视为水势，持续3回合
+            var c1 = new PlayableCard();
+            c1.Visual.Name = "水灵·天瀑落";
+            c1.Effects.Lv1.OnPlay.Add(EffectStep.Anima(6));
+            var c1If = new EffectStep { Kind = EffectCatalog.ActIf, Condition = new ConditionSpec { Kind = EffectCatalog.CondWuXingActive, BuffId = EffectCatalog.BuffJiHuoShuiLing } };
+            c1If.ThenSteps.Add(new EffectStep { Kind = EffectCatalog.ActStatAlias, Target = EffectCatalog.TargetSelf, SpendResource = EffectCatalog.ResAnima, BuffId = EffectCatalog.BuffShuiShi, DurationTurns = 3 });
+            c1.Effects.Lv1.OnPlay.Add(c1If);
+            PlayableCard c1Restored = PlayableCardJson.Deserialize(PlayableCardJson.SerializeCard(c1, false)).Cards[0];
+            var s1 = new FakeBattleState { SelfAnima = 0 };
+            s1.SelfBuffs[EffectCatalog.BuffJiHuoShuiLing] = 1;
+            EffectEvaluator.ExecuteAllSync(c1Restored.Effects.Lv1.OnPlay, s1, s1, null);
+            Assert.Equal(6, s1.SelfAnima);
+            Assert.Single(s1.RegisteredAliases);
+            Assert.Equal("self:anima->10:3", s1.RegisteredAliases[0]);
+
+            // 2. 木灵·叶绽花：“木灵”牌耗灵气时改为消耗1层加攻，持续3回合；木灵：加至6层加攻
+            var c2 = new PlayableCard();
+            c2.Visual.Name = "木灵·叶绽花";
+            c2.Effects.Lv1.OnPlay.Add(new EffectStep { Kind = EffectCatalog.ActCostSub, FilterName = "木灵", SpendResource = EffectCatalog.ResBuff, BuffId = EffectCatalog.BuffJiaGong, Amount = ValueExpr.Fixed(1), DurationTurns = 3 });
+            var c2If = new EffectStep { Kind = EffectCatalog.ActIf, Condition = new ConditionSpec { Kind = EffectCatalog.CondWuXingActive, BuffId = EffectCatalog.BuffJiHuoMuLing } };
+            var raiseJg = EffectStep.Buff(EffectCatalog.TargetSelf, EffectCatalog.BuffJiaGong, 6);
+            raiseJg.RaiseTo = true;
+            c2If.ThenSteps.Add(raiseJg);
+            c2.Effects.Lv1.OnPlay.Add(c2If);
+            PlayableCard c2Restored = PlayableCardJson.Deserialize(PlayableCardJson.SerializeCard(c2, false)).Cards[0];
+            var s2 = new FakeBattleState();
+            s2.SelfBuffs[EffectCatalog.BuffJiHuoMuLing] = 1;
+            s2.SelfBuffs[EffectCatalog.BuffJiaGong] = 2;
+            EffectEvaluator.ExecuteAllSync(c2Restored.Effects.Lv1.OnPlay, s2, s2, null);
+            Assert.Equal(6, s2.GetBuff(false, EffectCatalog.BuffJiaGong));
+            Assert.Equal("木灵:buff:2:1:3", s2.RegisteredCostSubs[0]);
+            // 已有 8 层加攻时「加至 6 层」不应减少
+            s2.SelfBuffs[EffectCatalog.BuffJiaGong] = 8;
+            EffectEvaluator.ExecuteAllSync(c2Restored.Effects.Lv1.OnPlay, s2, s2, null);
+            Assert.Equal(8, s2.GetBuff(false, EffectCatalog.BuffJiaGong));
+
+            // 3. 火灵·烧云霞：2攻×6 + 木灵(每2张木灵牌多1攻) + 火灵(每2攻改为减对方3生命及上限) + 土灵(每减2生命及上限加1防)
+            var c3 = new PlayableCard();
+            c3.Visual.Name = "火灵·烧云霞";
+            var c3Wood = new EffectStep { Kind = EffectCatalog.ActIf, Condition = new ConditionSpec { Kind = EffectCatalog.CondWuXingActive, BuffId = EffectCatalog.BuffJiHuoMuLing } };
+            c3Wood.ThenSteps.Add(new EffectStep { Kind = EffectCatalog.ActCardAtkMod, Scope = EffectCatalog.AtkModAdd, Amount = new ValueExpr { Base = 0, ScaleSource = EffectCatalog.ScaleDeckKeyword, ScaleFilter = "木灵", ScaleNumerator = 1, ScaleDenominator = 2 } });
+            var c3Fire = new EffectStep { Kind = EffectCatalog.ActIf, Condition = new ConditionSpec { Kind = EffectCatalog.CondWuXingActive, BuffId = EffectCatalog.BuffJiHuoHuoLing } };
+            c3Fire.ThenSteps.Add(new EffectStep { Kind = EffectCatalog.ActCardAtkMod, Scope = EffectCatalog.AtkModConvertHpMax, Count = 2, Amount = ValueExpr.Fixed(3) });
+            var c3Earth = new EffectStep { Kind = EffectCatalog.ActIf, Condition = new ConditionSpec { Kind = EffectCatalog.CondWuXingActive, BuffId = EffectCatalog.BuffJiHuoTuLing } };
+            c3Earth.ThenSteps.Add(new EffectStep { Kind = EffectCatalog.ActDef, Target = EffectCatalog.TargetSelf, Amount = new ValueExpr { Base = 0, ScaleSource = EffectCatalog.ScaleLastDelta, ScaleNumerator = 1, ScaleDenominator = 2 } });
+            c3.Effects.Lv1.OnPlay.Add(c3Wood);
+            c3.Effects.Lv1.OnPlay.Add(c3Fire);
+            c3.Effects.Lv1.OnPlay.Add(EffectStep.Attack(2, 6, false));
+            c3.Effects.Lv1.OnPlay.Add(c3Earth);
+            PlayableCard c3Restored = PlayableCardJson.Deserialize(PlayableCardJson.SerializeCard(c3, false)).Cards[0];
+
+            // 3a. 仅木灵激活（卡组 3 张木灵 -> +1 攻 -> 3攻×6）
+            var s3a = new FakeBattleState { EnemyHp = 60, EnemyMaxHp = 60 };
+            s3a.SelfBuffs[EffectCatalog.BuffJiHuoMuLing] = 1;
+            s3a.DeckKeywords["self:木灵"] = 3;
+            var atks3a = new List<ResolvedBattleOp>();
+            EffectEvaluator.ExecuteAllSync(c3Restored.Effects.Lv1.OnPlay, s3a, s3a, op => atks3a.Add(op));
+            Assert.Single(atks3a);
+            Assert.Equal(3, atks3a[0].Value);
+            Assert.Equal(6, atks3a[0].Count);
+
+            // 3b. 木+火+土三灵全激活（卡组 3 张木灵 -> 3×6=18攻 -> 减27生命及上限 -> 加13防）
+            var s3b = new FakeBattleState { EnemyHp = 60, EnemyMaxHp = 60, SelfDef = 0 };
+            s3b.SelfBuffs[EffectCatalog.BuffJiHuoMuLing] = 1;
+            s3b.SelfBuffs[EffectCatalog.BuffJiHuoHuoLing] = 1;
+            s3b.SelfBuffs[EffectCatalog.BuffJiHuoTuLing] = 1;
+            s3b.DeckKeywords["self:木灵"] = 3;
+            var atks3b = new List<ResolvedBattleOp>();
+            EffectEvaluator.ExecuteAllSync(c3Restored.Effects.Lv1.OnPlay, s3b, s3b, op => atks3b.Add(op));
+            Assert.Empty(atks3b);
+            Assert.Equal(33, s3b.EnemyHp);
+            Assert.Equal(33, s3b.EnemyMaxHp);
+            Assert.Equal(13, s3b.SelfDef);
+
+            // 4. 土灵·聚沙塔：防+12，土灵：每失去3防就造成1伤害，持续4回合
+            var c4 = new PlayableCard();
+            c4.Visual.Name = "土灵·聚沙塔";
+            c4.Effects.Lv1.OnPlay.Add(EffectStep.Def(12));
+            var c4If = new EffectStep { Kind = EffectCatalog.ActIf, Condition = new ConditionSpec { Kind = EffectCatalog.CondWuXingActive, BuffId = EffectCatalog.BuffJiHuoTuLing } };
+            var c4Trig = new EffectStep { Kind = EffectCatalog.ActAddTrigger, Timing = EffectCatalog.TrigOnDefLoss, Amount = ValueExpr.Fixed(3), DurationTurns = 4 };
+            c4Trig.ThenSteps.Add(new EffectStep { Kind = EffectCatalog.ActDirectDamage, Target = EffectCatalog.TargetEnemy, Scope = EffectCatalog.DmgModeHitDef, Amount = ValueExpr.Fixed(1) });
+            c4If.ThenSteps.Add(c4Trig);
+            c4.Effects.Lv1.OnPlay.Add(c4If);
+            PlayableCard c4Restored = PlayableCardJson.Deserialize(PlayableCardJson.SerializeCard(c4, false)).Cards[0];
+            var s4 = new FakeBattleState();
+            s4.SelfBuffs[EffectCatalog.BuffJiHuoTuLing] = 1;
+            EffectEvaluator.ExecuteAllSync(c4Restored.Effects.Lv1.OnPlay, s4, s4, null);
+            Assert.Equal(12, s4.SelfDef);
+            Assert.Single(s4.RegisteredTimedTriggers);
+            Assert.Equal("on_def_loss:3:4:1", s4.RegisteredTimedTriggers[0]);
+
+            // 5. 金灵·悬铃响：锋锐+7，金灵：自身现有锋锐增加70%
+            var c5 = new PlayableCard();
+            c5.Visual.Name = "金灵·悬铃响";
+            c5.Effects.Lv1.OnPlay.Add(EffectStep.Buff(EffectCatalog.TargetSelf, EffectCatalog.BuffFengRui, 7));
+            var c5If = new EffectStep { Kind = EffectCatalog.ActIf, Condition = new ConditionSpec { Kind = EffectCatalog.CondWuXingActive, BuffId = EffectCatalog.BuffJiHuoJinLing } };
+            var c5Add = EffectStep.Buff(EffectCatalog.TargetSelf, EffectCatalog.BuffFengRui, 0);
+            c5Add.Amount = new ValueExpr { Base = 0, ScaleSource = EffectCatalog.ScaleSelfBuff, ScaleBuffId = EffectCatalog.BuffFengRui, ScaleNumerator = 7, ScaleDenominator = 10 };
+            c5If.ThenSteps.Add(c5Add);
+            c5.Effects.Lv1.OnPlay.Add(c5If);
+            var s5 = new FakeBattleState();
+            s5.SelfBuffs[EffectCatalog.BuffJiHuoJinLing] = 1;
+            s5.SelfBuffs[EffectCatalog.BuffFengRui] = 3; // 3 + 7 = 10 -> +70% (+7) = 17
+            EffectEvaluator.ExecuteAllSync(c5.Effects.Lv1.OnPlay, s5, s5, null);
+            Assert.Equal(17, s5.GetBuff(false, EffectCatalog.BuffFengRui));
         }
     }
 }

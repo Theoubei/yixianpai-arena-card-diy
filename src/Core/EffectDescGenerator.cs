@@ -105,11 +105,14 @@ namespace ArenaCardDiy.Core
             string body = JoinStepsInline(hook.Steps);
             if (string.IsNullOrEmpty(body)) return "";
             string prefix = (hook.PassiveInDeck && !cardPassive ? "[被动]" : "") + EffectCatalog.TimingDisplay(hook.Timing, hook.FilterName);
+            if (hook.Timing == EffectCatalog.TrigOnDefLoss && hook.Threshold > 1)
+                prefix = (hook.PassiveInDeck && !cardPassive ? "[被动]" : "") + "每失去" + N(hook.Threshold) + "防时";
             if (hook.MaxTriggers > 0)
             {
                 prefix = prefix + "（最多" + N(hook.MaxTriggers) + "次）";
             }
-            return prefix + "：" + body;
+            string dur = hook.DurationTurns > 0 ? ("，持续" + N(hook.DurationTurns) + "回合") : "";
+            return prefix + "：" + body + dur;
         }
 
         static string FormatModifier(StatModifierHook mod, bool cardPassive)
@@ -235,6 +238,38 @@ namespace ArenaCardDiy.Core
                 return prefix + string.Join("，", parts.ToArray());
             }
 
+            if (k == EffectCatalog.ActCardAtkMod)
+            {
+                string vMod = FormatValue(step.Amount, 0);
+                if (step.Scope == EffectCatalog.AtkModConvertHpMax)
+                    return "每" + N(step.Count) + "攻改为减对方" + vMod + "生命及上限";
+                return "本牌多" + vMod + "攻";
+            }
+            if (k == EffectCatalog.ActStatAlias)
+            {
+                string src = EffectCatalog.SpendResourceDisplay(step.SpendResource, 0);
+                string dst = EffectCatalog.GetBuffDisplayName(step.BuffId);
+                string dur = step.DurationTurns > 0 ? ("，持续" + N(step.DurationTurns) + "回合") : "";
+                return src + "视为[" + dst + "]" + dur;
+            }
+            if (k == EffectCatalog.ActCostSub)
+            {
+                string cardTag = string.IsNullOrEmpty(step.FilterName) ? "牌" : ("「" + step.FilterName + "」牌");
+                string res = EffectCatalog.SpendResourceDisplay(step.SpendResource, step.BuffId);
+                string dur = step.DurationTurns > 0 ? ("，持续" + N(step.DurationTurns) + "回合") : "";
+                return cardTag + "耗灵气时改为消耗" + FormatValue(step.Amount, 0) + "层" + res + dur;
+            }
+            if (k == EffectCatalog.ActAddTrigger)
+            {
+                string body = JoinStepsInline(step.ThenSteps);
+                if (string.IsNullOrEmpty(body)) return "";
+                string head = step.Timing == EffectCatalog.TrigOnDefLoss
+                    ? ("每失去" + FormatValue(step.Amount, 0) + "防就")
+                    : (EffectCatalog.TimingDisplay(step.Timing, step.FilterName) + "：");
+                string dur = step.DurationTurns > 0 ? ("，持续" + N(step.DurationTurns) + "回合") : "";
+                return head + body + dur;
+            }
+
             string val = FormatValue(step.Amount, step.RandomMax);
             string targetPrefix = step.Target == EffectCatalog.TargetEnemy ? "敌方" : "";
 
@@ -269,8 +304,15 @@ namespace ArenaCardDiy.Core
             if (k == EffectCatalog.ActHeal) return targetPrefix + "恢复" + val + "点生命";
             if (k == EffectCatalog.ActDirectDamage)
             {
+                if (step.Scope == EffectCatalog.DmgModeHitDef)
+                    return (step.Target == EffectCatalog.TargetSelf ? "对自身" : "") + "造成" + val + "伤害";
                 string who = step.Target == EffectCatalog.TargetSelf ? "自身" : "敌方";
                 return who + "失去" + val + "点生命";
+            }
+            if (k == EffectCatalog.ActLoseHpMaxHp)
+            {
+                string who = step.Target == EffectCatalog.TargetSelf ? "自身" : "对方";
+                return "减" + who + val + "生命及上限";
             }
             if (k == EffectCatalog.ActMaxHp)
             {
@@ -293,6 +335,7 @@ namespace ArenaCardDiy.Core
             if (k == EffectCatalog.ActBuff)
             {
                 string buffName = "[" + EffectCatalog.GetBuffDisplayName(step.BuffId) + "]";
+                if (step.RaiseTo) return targetPrefix + "加至" + val + "层" + buffName;
                 if (step.Amount != null && !step.Amount.HasScaling && step.Amount.Base < 0)
                     return targetPrefix + "减少" + N(-step.Amount.Base) + "层" + buffName;
                 if (step.Target == EffectCatalog.TargetEnemy)

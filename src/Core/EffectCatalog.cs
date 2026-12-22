@@ -34,6 +34,11 @@ namespace ArenaCardDiy.Core
         public const string ActAnima = "anima";
         public const string ActHeal = "heal";
         public const string ActDirectDamage = "direct_damage";
+        public const string ActLoseHpMaxHp = "lose_hp_max_hp";
+        public const string ActCardAtkMod = "card_atk_mod";
+        public const string ActStatAlias = "stat_alias";
+        public const string ActCostSub = "cost_sub";
+        public const string ActAddTrigger = "add_trigger";
         public const string ActMaxHp = "max_hp";
         public const string ActTiPo = "tipo";
         public const string ActMaxTiPo = "max_tipo";
@@ -88,9 +93,13 @@ namespace ArenaCardDiy.Core
         public const string PotencyXuRuo = "xuruo";
         public const string PotencyPoZhan = "pozhan";
 
-        // ── 持续范围（ActionAgainCap 等） ────────────────────────────────
+        // ── 持续范围 / 子模式 ───────────────────────────────────────────
         public const string ScopeBattle = "battle";
         public const string ScopeTurn = "turn";
+        public const string AtkModAdd = "add_atk";
+        public const string AtkModConvertHpMax = "convert_hp_max";
+        public const string DmgModeReduceHp = "reduce_hp";
+        public const string DmgModeHitDef = "hit_def";
 
         // ── 换位模式（ActSwapCards） ─────────────────────────────────────
         public const string SwapNext = "next";
@@ -164,6 +173,7 @@ namespace ArenaCardDiy.Core
         public const string ScaleGrowth = "growth";
         public const string ScalePlayCount = "play_count";
         public const string ScaleKeywordPlayed = "keyword_play_count";
+        public const string ScaleDeckKeyword = "deck_keyword_count";
 
         // ── 条件类型 ─────────────────────────────────────────────────────
         public const string CondAlways = "always";
@@ -213,6 +223,7 @@ namespace ArenaCardDiy.Core
         public const string TrigTurnEnd = "turn_end";
         public const string TrigOnHit = "on_hit";
         public const string TrigOnWound = "on_wound";
+        public const string TrigOnDefLoss = "on_def_loss";
         public const string TrigBeforeCard = "before_card";
         public const string TrigAfterCard = "after_card";
         public const string TrigEnemyBeforeCard = "enemy_before_card";
@@ -583,7 +594,9 @@ namespace ArenaCardDiy.Core
             if (string.IsNullOrEmpty(kind)) return ActAttack;
             string k = kind.Trim().ToLowerInvariant();
             if (k == ActAttack || k == ActDef || k == ActAnima || k == ActHeal
-                || k == ActDirectDamage || k == ActMaxHp || k == ActTiPo || k == ActMaxTiPo
+                || k == ActDirectDamage || k == ActLoseHpMaxHp || k == ActCardAtkMod
+                || k == ActStatAlias || k == ActCostSub || k == ActAddTrigger
+                || k == ActMaxHp || k == ActTiPo || k == ActMaxTiPo
                 || k == ActBuff || k == ActRemoveBuff || k == ActTransferBuff
                 || k == ActCleanseDebuff || k == ActHalveDebuffs
                 || k == ActActionAgain || k == ActActionAgainCap
@@ -712,7 +725,8 @@ namespace ArenaCardDiy.Core
                 || s == ScaleWuXingActiveCount
                 || s == ScaleSelfZongZiCount || s == ScaleEnemyZongZiCount
                 || s == ScaleSlotIndex || s == ScaleTurnNumber
-                || s == ScaleLastDelta || s == ScaleGrowth || s == ScalePlayCount || s == ScaleKeywordPlayed)
+                || s == ScaleLastDelta || s == ScaleGrowth || s == ScalePlayCount
+                || s == ScaleKeywordPlayed || s == ScaleDeckKeyword)
             {
                 return s;
             }
@@ -763,7 +777,7 @@ namespace ArenaCardDiy.Core
             if (string.IsNullOrEmpty(timing)) return TrigTurnStart;
             string t = timing.Trim().ToLowerInvariant();
             if (t == TrigTurnStart || t == TrigTurnEnd || t == TrigOnHit
-                || t == TrigOnWound || t == TrigBeforeCard || t == TrigAfterCard
+                || t == TrigOnWound || t == TrigOnDefLoss || t == TrigBeforeCard || t == TrigAfterCard
                 || t == TrigEnemyBeforeCard || t == TrigEnemyAfterCard)
             {
                 return t;
@@ -867,6 +881,8 @@ namespace ArenaCardDiy.Core
             if (source == ScalePlayCount) return "本牌已打出次数";
             if (source == ScaleKeywordPlayed)
                 return string.IsNullOrEmpty(filter) ? "本场已用牌数" : ("用过「" + filter + "」次数");
+            if (source == ScaleDeckKeyword)
+                return string.IsNullOrEmpty(filter) ? "卡组牌数" : ("卡组「" + filter + "」牌数");
             return "";
         }
 
@@ -898,6 +914,7 @@ namespace ArenaCardDiy.Core
             if (timing == TrigTurnEnd) return "每回合结束时";
             if (timing == TrigOnHit) return "每次受伤时";
             if (timing == TrigOnWound) return "每次[击伤]时";
+            if (timing == TrigOnDefLoss) return "失去防御时";
             if (timing == TrigBeforeCard) return "使用" + cardTag + "时";
             if (timing == TrigAfterCard) return string.IsNullOrEmpty(filterName) ? "每次出牌后" : ("使用" + cardTag + "后");
             if (timing == TrigEnemyBeforeCard) return "敌方使用" + cardTag + "时";

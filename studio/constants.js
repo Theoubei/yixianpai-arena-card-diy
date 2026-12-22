@@ -12,9 +12,10 @@ const TYPE_CN = { Normal:'普通', Consume:'消耗', Sustain:'持续', Refine:'�
 const COLOR_SWATCHES = ['#9D1022','#C84B28','#B21D81','#2A8F4A','#1F7A8C','#2C81BF','#6A3AB2','#9A6212','#5E4B3C'];
 
 const STEP_KINDS = [
-  ['attack','⚔ 攻击'],['def','🛡 加防'],['anima','💧 灵气'],['buff','✨ 增减Buff/负面'],
-  ['heal','❤ 恢复生命'],['direct_damage','🩸 失去生命(直伤)'],['max_hp','♥ 生命上限'],
+  ['attack','⚔ 攻击'],['def','🛡 加防'],['anima','💧 灵气'],['buff','✨ 增减/加至Buff'],
+  ['heal','❤ 恢复生命'],['direct_damage','🩸 失去生命/造伤'],['lose_hp_max_hp','🔥 减生命及上限'],['max_hp','♥ 生命上限'],
   ['tipo','💪 体魄'],['max_tipo','体魄上限'],['growth','🌱 本牌成长'],
+  ['card_atk_mod','⚡ 本牌攻修正/转化'],['stat_alias','💧 属性视为Buff'],['cost_sub','🌿 耗灵改耗资源'],['add_trigger','⏱ 限时/持续触发'],
   ['jump_slot','⏩ 跳至指定/上下张'],['skip_turn','🧊 无法行动(停回合)'],['skip_next_card','跳过下N张牌'],
   ['action_again','⚡ 再次行动'],['action_again_cap','🐉 再动上限+N'],
   ['transfer_buff','🔄 转移Buff/负面'],['halve_debuffs','✂ 负面减半'],['cleanse_debuff','清除负面'],['remove_buff','移除指定Buff'],
@@ -27,6 +28,7 @@ const STEP_KINDS = [
 const SCALE_SOURCES = [
   ['none','无动态缩放'],
   ['keyword_play_count','🔥 本场用过「关键词」牌次数'],
+  ['deck_keyword_count','📚 卡组中含「关键词」牌数'],
   ['growth','🌱 本牌[成长]值'],
   ['play_count','本牌已打出次数'],
   ['self_buff','自身指定 Buff/负面'],
@@ -77,7 +79,8 @@ const TRIG_TIMINGS = [
   ['turn_start','每回合开始时'],
   ['turn_end','每回合结束时'],
   ['on_hit','每次受伤（掉血）时'],
-  ['on_wound','每次击伤敌方时']
+  ['on_wound','每次击伤敌方时'],
+  ['on_def_loss','失去防御时（可设每失N防）']
 ];
 
 const FORMULA_CHIPS = [
@@ -101,7 +104,7 @@ const TEMPLATES = [
     cardType:'Sustain',
     build:p=>{ p.onPlay=[{kind:'max_hp',target:'self',amount:{base:5}},{kind:'heal',target:'self',amount:{base:5}}];
       p.triggers=[{timing:'before_card',filterName:'猫',maxTriggers:0,passiveInDeck:false,steps:[{kind:'buff',target:'self',buffId:15,amount:{base:10}}]}]; } },
-  { id:'neishang_x2', cat:'ctrl', title:'🔥 内伤生效重复两次（原生590）', desc:'施加4层内伤 + 1层原生「内伤多触发(590)」，局内直接显示原生图标且内伤每回合生效2次。',
+  { id:'neishang_x2', cat:'ctrl', title:'🔥 内伤生效重复两次', desc:'施加4层内伤 + 1层「内伤多触发(590)」，内伤每回合生效2次。',
     build:p=>{ p.onPlay=[
       {kind:'buff',target:'enemy',buffId:100,amount:{base:4}},
       {kind:'buff',target:'enemy',buffId:590,amount:{base:1}}

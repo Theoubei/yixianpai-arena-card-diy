@@ -59,6 +59,10 @@ namespace ArenaCardDiy.Game
             public int SavedAnima;
             public bool TouchedHpCost;
             public int SavedHpCost;
+            public BattleCharacter SubSrc;
+            public string SubResource;
+            public int SubBuffId;
+            public int SubAmount;
         }
 
         sealed class PendingOnHitEntry
@@ -87,10 +91,31 @@ namespace ArenaCardDiy.Game
             public string FilterName;
             public int MaxTriggers;
             public int TriggeredCount;
+            public int RemainingTurns;
+            public int Threshold = 1;
+            public int Accum;
             public List<EffectStep> Steps;
             public CardItem SourceCardItem;
             public int RegisteredOnPlaySeq;
             public int BaseCardId;
+        }
+
+        sealed class ActiveStatAlias
+        {
+            public BattleCharacter Owner;
+            public string SourceStat;
+            public int TargetBuffId;
+            public int RemainingTurns;
+        }
+
+        sealed class ActiveCostSub
+        {
+            public BattleCharacter Owner;
+            public string FilterName;
+            public string Resource;
+            public int BuffId;
+            public int CostAmount;
+            public int RemainingTurns;
         }
 
         sealed class ActiveModifier
@@ -393,8 +418,14 @@ namespace ArenaCardDiy.Game
             public bool IsWuXingActive(int buffId)
             {
                 if (_src == null) return false;
-                if (buffId <= 0) return _src.GetWuXingActiveCount() > 0;
-                return _src.HasBuff((BuffType)buffId);
+                if (buffId <= 0)
+                {
+                    return _src.GetWuXingActiveCount() > 0
+                        || _src.HasBuff(BuffType.UsedWuXing)
+                        || _src.HasBuff(BuffType.XiaZhangPaiJiHuoWuXing);
+                }
+                if (_src.HasBuff(BuffType.XiaZhangPaiJiHuoWuXing)) return true;
+                return CardActionBase.CheckWuXing(_src, (BuffType)buffId);
             }
 
             public bool HasWoundedThisCard()
@@ -420,6 +451,11 @@ namespace ArenaCardDiy.Game
             public int GetKeywordPlayedCount(bool enemy, string filterName)
             {
                 return _engine.GetKeywordPlayedCount(Pick(enemy), filterName);
+            }
+
+            public int GetDeckKeywordCount(bool enemy, string filterName)
+            {
+                return _engine.GetDeckKeywordCount(Pick(enemy), filterName);
             }
 
             public int RollRandomPercent(bool useGuaXiang)
@@ -468,6 +504,23 @@ namespace ArenaCardDiy.Game
             {
                 BattleCharacter c = Pick(enemy);
                 if (c != null && amount > 0) c.ModifyHp(-amount, 0f, true, 0, false);
+            }
+
+            public void ApplyDealDamage(bool enemy, int amount)
+            {
+                BattleCharacter c = Pick(enemy);
+                if (c == null || amount <= 0) return;
+                DamageInfo info = DamageInfo.Create(_src, DamageType.Damage, amount, false, true, 0, "FX_DefaultdHit");
+                c.OnHit(info);
+            }
+
+            public int ApplyLoseHpAndMaxHp(bool enemy, int amount)
+            {
+                BattleCharacter c = Pick(enemy);
+                if (c == null || amount <= 0) return 0;
+                c.ModifyHp(-amount, 0f, true, 0, false);
+                c.ModifyMaxHp(-amount, true);
+                return amount;
             }
 
             public void ApplyMaxHp(bool enemy, int delta)
@@ -674,6 +727,21 @@ namespace ArenaCardDiy.Game
                 _engine.RegisterAttackEnchant(_src, count, bonusDamage, ignoreDef, qiShiMult, jianYiMult, onHitSteps, _baseCardId);
             }
 
+            public void RegisterStatAlias(bool enemy, string sourceStat, int targetBuffId, int durationTurns)
+            {
+                _engine.RegisterStatAlias(Pick(enemy), sourceStat, targetBuffId, durationTurns);
+            }
+
+            public void RegisterCostSub(string filterName, string resource, int buffId, int costAmount, int durationTurns)
+            {
+                _engine.RegisterCostSub(_src, filterName, resource, buffId, costAmount, durationTurns);
+            }
+
+            public void RegisterTimedTrigger(string timing, string filterName, int threshold, int durationTurns, List<EffectStep> steps)
+            {
+                _engine.RegisterTimedTrigger(_src, _cardItem, timing, filterName, threshold, durationTurns, steps, _baseCardId);
+            }
+
             public void GrantActionAgain()
             {
                 if (_src != null) _src.SetBuffValue(BuffType.ExActionAgain, 1);
@@ -770,6 +838,10 @@ namespace ArenaCardDiy.Game
         readonly List<ActivePotency> _activePotencies = new List<ActivePotency>();
         readonly List<ActiveEnchant> _activeEnchants = new List<ActiveEnchant>();
         readonly List<ActiveAttackEnchant> _activeAttackEnchants = new List<ActiveAttackEnchant>();
+        readonly List<ActiveStatAlias> _activeStatAliases = new List<ActiveStatAlias>();
+        readonly List<ActiveCostSub> _activeCostSubs = new List<ActiveCostSub>();
+        readonly int[] _defBeforeStack = new int[16];
+        int _defBeforeDepth;
         readonly List<CardProgressEntry> _cardProgress = new List<CardProgressEntry>();
         readonly List<CardItemPlayCounter> _cardItemPlays = new List<CardItemPlayCounter>();
         readonly List<PlayedCardRecord> _playedCards = new List<PlayedCardRecord>();
@@ -784,12 +856,15 @@ namespace ArenaCardDiy.Game
         int _triggerDepth;
         bool _inModifierApply;
         bool _inReplaceApply;
+        bool _inAliasRead;
         bool _modifyDefHookInstalled;
+        CustomBattleStatusHud _statusHud;
 
         public CustomCardBattleEngine(ModContext ctx, CustomCardRegistry registry)
         {
             _ctx = ctx;
             _registry = registry;
+            if (ctx != null) _statusHud = new CustomBattleStatusHud(ctx);
         }
 
         public void Install()
@@ -806,7 +881,6 @@ namespace ArenaCardDiy.Game
             _ctx.Hooks.TryPrefix("CardActionBase", "CheckAdjacentEffectsAfterCard", 1, OnAfterCardAdjacent);
             _ctx.Hooks.TryPostfix("BattleCharacter", "PushCard", 1, OnPushCardPostfix);
 
-            _ctx.Hooks.TryPrefix("BattleCharacter", "ShiftKeYinCard", 0, OnTurnStartViaKeYin);
             _ctx.Hooks.TryPostfix("BattleCharacter", "OnTurnEnded", 0, OnTurnEndedPostfix);
             _ctx.Hooks.TryPostfix("BattleCharacter", "AfterHpModifyEffect", 1, OnAfterHpModifyPostfix);
 
@@ -818,8 +892,21 @@ namespace ArenaCardDiy.Game
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyTiPo", 1, OnModifyTiPoPrefix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyBuffValue", 2, OnModifyBuffValuePrefix);
             _modifyDefHookInstalled = _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyDef", 3, OnModifyDefPrefix) != null;
+            _ctx.Hooks.TryPostfix("BattleCharacter", "ModifyDef", 3, OnModifyDefPostfix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyAnima", 2, OnModifyAnimaPrefix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyMaxHp", 2, OnModifyMaxHpPrefix);
+            _ctx.Hooks.TryPostfix("BattleCharacter", "HasBuff", 1, OnHasBuffPostfix);
+            _ctx.Hooks.TryPostfix("BattleCharacter", "GetBuffValue", 1, OnGetBuffValuePostfix);
+        }
+
+        public void HideHud()
+        {
+            if (_statusHud != null) _statusHud.Hide();
+        }
+
+        public void DestroyHud()
+        {
+            if (_statusHud != null) _statusHud.Destroy();
         }
 
         public void ResetBattleState()
@@ -834,6 +921,9 @@ namespace ArenaCardDiy.Game
             _activePotencies.Clear();
             _activeEnchants.Clear();
             _activeAttackEnchants.Clear();
+            _activeStatAliases.Clear();
+            _activeCostSubs.Clear();
+            _defBeforeDepth = 0;
             _cardProgress.Clear();
             _cardItemPlays.Clear();
             _playedCards.Clear();
@@ -845,6 +935,8 @@ namespace ArenaCardDiy.Game
             _triggerDepth = 0;
             _inModifierApply = false;
             _inReplaceApply = false;
+            _inAliasRead = false;
+            if (_statusHud != null) _statusHud.Hide();
         }
     }
 }

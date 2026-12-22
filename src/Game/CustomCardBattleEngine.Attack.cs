@@ -365,6 +365,24 @@ namespace ArenaCardDiy.Game
             return cnt;
         }
 
+        int GetDeckKeywordCount(BattleCharacter owner, string filterName)
+        {
+            if (owner == null) return 0;
+            List<CardItem> deck = owner.GetBattleDeckCardItemList();
+            if (deck == null || deck.Count == 0) return 0;
+            int cnt = 0;
+            for (int i = 0; i < deck.Count; i++)
+            {
+                CardItem ci = deck[i];
+                if (ci == null || ci.cardConfig == null) continue;
+                if (string.IsNullOrEmpty(filterName) || MatchesCardFilter(owner, ci.cardConfig, ci, filterName))
+                {
+                    cnt++;
+                }
+            }
+            return cnt;
+        }
+
         static string GetCharacterUid(BattleCharacter c)
         {
             if (c == null || c.battleTempData == null || c.battleTempData.playerData == null

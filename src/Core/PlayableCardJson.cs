@@ -248,6 +248,8 @@ namespace ArenaCardDiy.Core
             h.Timing = GetString(obj, "timing", EffectCatalog.TrigTurnStart);
             h.FilterName = GetString(obj, "filterName", "");
             h.MaxTriggers = GetInt(obj, "maxTriggers", 0);
+            h.DurationTurns = GetInt(obj, "durationTurns", 0);
+            h.Threshold = GetInt(obj, "threshold", 1);
             h.PassiveInDeck = GetBool(obj, "passiveInDeck", false);
             object stepsObj;
             if (obj.TryGetValue("steps", out stepsObj) && stepsObj is List<object>)
@@ -324,6 +326,9 @@ namespace ArenaCardDiy.Core
             s.JumpMode = GetString(obj, "jumpMode", EffectCatalog.JumpToSlot);
             s.GridA = GetInt(obj, "gridA", 1);
             s.GridB = GetInt(obj, "gridB", 2);
+            s.RaiseTo = GetBool(obj, "raiseTo", false);
+            s.DurationTurns = GetInt(obj, "durationTurns", 0);
+            s.Timing = GetString(obj, "timing", EffectCatalog.TrigOnDefLoss);
             s.UseWaiveCondition = GetBool(obj, "useWaiveCondition", false);
 
             object amtObj;
@@ -609,6 +614,8 @@ namespace ArenaCardDiy.Core
             if (!string.IsNullOrEmpty(hook.FilterName))
                 WriteStringField(sb, "filterName", hook.FilterName, pretty, inner, ref first);
             WriteIntField(sb, "maxTriggers", hook.MaxTriggers, pretty, inner, ref first);
+            if (hook.DurationTurns > 0) WriteIntField(sb, "durationTurns", hook.DurationTurns, pretty, inner, ref first);
+            if (hook.Threshold > 1) WriteIntField(sb, "threshold", hook.Threshold, pretty, inner, ref first);
             if (hook.PassiveInDeck) WriteBoolField(sb, "passiveInDeck", true, pretty, inner, ref first);
             WriteFieldPrefix(sb, "steps", pretty, inner, ref first);
             WriteStepList(sb, hook.Steps, pretty, inner);
@@ -750,6 +757,43 @@ namespace ArenaCardDiy.Core
                     WriteStepList(sb, s.ThenSteps, pretty, inner);
                 }
             }
+            else if (s.Kind == EffectCatalog.ActCardAtkMod)
+            {
+                WriteStringField(sb, "scope", s.Scope, pretty, inner, ref first);
+                WriteFieldPrefix(sb, "amount", pretty, inner, ref first);
+                WriteValueExpr(sb, s.Amount, pretty, inner);
+                if (s.Scope == EffectCatalog.AtkModConvertHpMax)
+                    WriteIntField(sb, "count", s.Count, pretty, inner, ref first);
+            }
+            else if (s.Kind == EffectCatalog.ActStatAlias)
+            {
+                WriteStringField(sb, "target", s.Target, pretty, inner, ref first);
+                WriteStringField(sb, "spendResource", s.SpendResource, pretty, inner, ref first);
+                WriteIntField(sb, "buffId", s.BuffId, pretty, inner, ref first);
+                if (s.DurationTurns > 0) WriteIntField(sb, "durationTurns", s.DurationTurns, pretty, inner, ref first);
+            }
+            else if (s.Kind == EffectCatalog.ActCostSub)
+            {
+                if (!string.IsNullOrEmpty(s.FilterName))
+                    WriteStringField(sb, "filterName", s.FilterName, pretty, inner, ref first);
+                WriteStringField(sb, "spendResource", s.SpendResource, pretty, inner, ref first);
+                if (s.SpendResource == EffectCatalog.ResBuff)
+                    WriteIntField(sb, "buffId", s.BuffId, pretty, inner, ref first);
+                WriteFieldPrefix(sb, "amount", pretty, inner, ref first);
+                WriteValueExpr(sb, s.Amount, pretty, inner);
+                if (s.DurationTurns > 0) WriteIntField(sb, "durationTurns", s.DurationTurns, pretty, inner, ref first);
+            }
+            else if (s.Kind == EffectCatalog.ActAddTrigger)
+            {
+                WriteStringField(sb, "timing", s.Timing, pretty, inner, ref first);
+                if (!string.IsNullOrEmpty(s.FilterName))
+                    WriteStringField(sb, "filterName", s.FilterName, pretty, inner, ref first);
+                WriteFieldPrefix(sb, "amount", pretty, inner, ref first);
+                WriteValueExpr(sb, s.Amount, pretty, inner);
+                if (s.DurationTurns > 0) WriteIntField(sb, "durationTurns", s.DurationTurns, pretty, inner, ref first);
+                WriteFieldPrefix(sb, "thenSteps", pretty, inner, ref first);
+                WriteStepList(sb, s.ThenSteps, pretty, inner);
+            }
             else
             {
                 WriteStringField(sb, "target", s.Target, pretty, inner, ref first);
@@ -776,6 +820,14 @@ namespace ArenaCardDiy.Core
                     || (s.Kind == EffectCatalog.ActTransferBuff && s.TransferMode == EffectCatalog.TransferSpecific))
                 {
                     WriteIntField(sb, "buffId", s.BuffId, pretty, inner, ref first);
+                }
+                if (s.Kind == EffectCatalog.ActBuff && s.RaiseTo)
+                {
+                    WriteBoolField(sb, "raiseTo", true, pretty, inner, ref first);
+                }
+                if (s.Kind == EffectCatalog.ActDirectDamage && s.Scope == EffectCatalog.DmgModeHitDef)
+                {
+                    WriteStringField(sb, "scope", s.Scope, pretty, inner, ref first);
                 }
                 if (s.Kind == EffectCatalog.ActTransferBuff)
                 {
@@ -829,7 +881,8 @@ namespace ArenaCardDiy.Core
                 WriteStringField(sb, "scaleSource", e.ScaleSource, false, indent, ref first);
                 if (e.ScaleSource == EffectCatalog.ScaleSelfBuff || e.ScaleSource == EffectCatalog.ScaleEnemyBuff)
                     WriteIntField(sb, "scaleBuffId", e.ScaleBuffId, false, indent, ref first);
-                if (e.ScaleSource == EffectCatalog.ScaleKeywordPlayed && !string.IsNullOrEmpty(e.ScaleFilter))
+                if ((e.ScaleSource == EffectCatalog.ScaleKeywordPlayed || e.ScaleSource == EffectCatalog.ScaleDeckKeyword)
+                    && !string.IsNullOrEmpty(e.ScaleFilter))
                     WriteStringField(sb, "scaleFilter", e.ScaleFilter, false, indent, ref first);
                 if (e.ScaleNumerator != 1) WriteIntField(sb, "scaleNumerator", e.ScaleNumerator, false, indent, ref first);
                 if (e.ScaleDenominator != 1) WriteIntField(sb, "scaleDenominator", e.ScaleDenominator, false, indent, ref first);
@@ -842,7 +895,8 @@ namespace ArenaCardDiy.Core
                 WriteStringField(sb, "scaleSource2", e.ScaleSource2, false, indent, ref first);
                 if (e.ScaleSource2 == EffectCatalog.ScaleSelfBuff || e.ScaleSource2 == EffectCatalog.ScaleEnemyBuff)
                     WriteIntField(sb, "scaleBuffId2", e.ScaleBuffId2, false, indent, ref first);
-                if (e.ScaleSource2 == EffectCatalog.ScaleKeywordPlayed && !string.IsNullOrEmpty(e.ScaleFilter2))
+                if ((e.ScaleSource2 == EffectCatalog.ScaleKeywordPlayed || e.ScaleSource2 == EffectCatalog.ScaleDeckKeyword)
+                    && !string.IsNullOrEmpty(e.ScaleFilter2))
                     WriteStringField(sb, "scaleFilter2", e.ScaleFilter2, false, indent, ref first);
                 if (e.ScaleNumerator2 != 1) WriteIntField(sb, "scaleNumerator2", e.ScaleNumerator2, false, indent, ref first);
                 if (e.ScaleDenominator2 != 1) WriteIntField(sb, "scaleDenominator2", e.ScaleDenominator2, false, indent, ref first);

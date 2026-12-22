@@ -96,6 +96,7 @@ namespace ArenaCardDiy
                 {
                     _battleEngine.ResetBattleState();
                     _battleEngine.ClearAllRefined();
+                    _battleEngine.DestroyHud();
                 }
                 if (_overlayBar != null) _overlayBar.Destroy();
             }
@@ -114,6 +115,7 @@ namespace ArenaCardDiy
             {
                 _battleEngine.ResetBattleState();
                 _battleEngine.ClearAllRefined();
+                _battleEngine.DestroyHud();
                 _battleEngine = null;
             }
             if (_cardDiy != null) { _cardDiy.Dispose(); _cardDiy = null; }
@@ -274,6 +276,10 @@ namespace ArenaCardDiy
                 if (_overlayBar != null)
                 {
                     _overlayBar.SetVisible(showBar);
+                }
+                if (showBar && _battleEngine != null)
+                {
+                    _battleEngine.HideHud();
                 }
             }
             catch (Exception ex)

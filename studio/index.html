@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>练习场自定义卡牌工作台 · Arena Card DIY v0.4</title>
+<title>练习场自定义卡牌工作台 · Arena Card DIY v0.5.2</title>
 <link rel="stylesheet" href="studio.css" />
 </head>
 <body>
 <div class="app">
   <div class="topbar">
-    <span class="brand">⚔️ 练习场自定义卡牌工作台 v0.4</span>
+    <span class="brand">⚔️ 练习场自定义卡牌工作台 v0.5.2</span>
     <span id="arenaPill" class="pill off">练习场：检测中…</span>
     <span id="refinedPill" class="pill warn" style="display:none;">
       <span id="refinedPillText"></span>
@@ -153,7 +153,9 @@
                     <div class="more-grid">
                       <button class="xs ok" onclick="pickMore('growth')">🌱 本牌成长 (+N)</button>
                       <button class="xs" onclick="pickMore('heal')">❤ 恢复生命</button>
-                      <button class="xs" onclick="pickMore('direct_damage')">🩸 失去生命(直伤)</button>
+                      <button class="xs" onclick="pickMore('direct_damage')">🩸 失去生命/造伤</button>
+                      <button class="xs danger" onclick="pickMore('lose_hp_max_hp')">🔥 减生命及上限</button>
+                      <button class="xs primary" onclick="pickMore('card_atk_mod')">⚡ 本牌攻修正/转化</button>
                       <button class="xs" onclick="pickMore('max_hp')">♥ 生命上限</button>
                       <button class="xs" onclick="pickMore('tipo')">💪 体魄</button>
                       <button class="xs" onclick="pickMore('max_tipo')">体魄上限</button>
@@ -174,6 +176,9 @@
                     <div class="more-grid">
                       <button class="xs blue" onclick="pickMore('enchant_next')">✨ 下张牌附魔</button>
                       <button class="xs purple" onclick="pickMore('enchant_next_attack')">🎯 下次攻击附带</button>
+                      <button class="xs blue" onclick="pickMore('stat_alias')">💧 属性视为Buff</button>
+                      <button class="xs ok" onclick="pickMore('cost_sub')">🌿 耗灵改耗资源</button>
+                      <button class="xs purple" onclick="pickMore('add_trigger')">⏱ 限时/持续触发</button>
                       <button class="xs" onclick="pickMore('spend')">💎 消耗资源分支</button>
                       <button class="xs ok" onclick="pickMore('repeat')">🔁 重复 N 次</button>
                       <button class="xs" onclick="pickMore('reverse_order')">反转顺序</button>
@@ -431,9 +436,8 @@
         </div>
         <div class="muted" style="margin-top:10px;line-height:1.65;">
           • 点「✨ 套用模板库」可一键生成常见机制再微调。<br/>
-          • 持续牌对特定牌加成请直接到「持续 / 特定牌联动」添加「使用特定牌时」。<br/>
-          • 自成长/狂剑次数：在攻击数值或段数点「⚡ 缩放/高级」选「用过关键词牌次数」或「本牌成长值」。<br/>
-          • 内伤重复两次：选原生 Buff <code>内伤多触发 (590)</code>，局内直接显示原生图标。
+          • 限时/持续效果（如灵气视为水势、耗灵改耗加攻、每失N防触发）可直接在出牌或 IF 内挂起，局内以统一风格状态栏实时显示剩余回合。<br/>
+          • 卡组/已用牌计数：在数值点「⚡ 缩放/高级」选「卡组中含关键词牌数」或「本场用过关键词牌次数」。
         </div>
       </div>
     </div>

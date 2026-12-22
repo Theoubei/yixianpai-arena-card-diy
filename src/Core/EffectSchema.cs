@@ -194,6 +194,9 @@ namespace ArenaCardDiy.Core
         public string JumpMode = EffectCatalog.JumpToSlot;           // ActJumpSlot：slot | prev | next | keyword
         public int GridA = 1;                                        // ActSwapCards(custom)：1..8
         public int GridB = 2;                                        // ActSwapCards(custom)：1..8
+        public bool RaiseTo = false;                                 // ActBuff：是否「加至 N 层」（而非增减 N 层）
+        public int DurationTurns = 0;                                // ActStatAlias / ActCostSub / ActAddTrigger：持续回合数（0=本场持续）
+        public string Timing = EffectCatalog.TrigOnDefLoss;          // ActAddTrigger：触发时机
         public ConditionSpec Condition = new ConditionSpec();        // ActIf 条件；或 ActSpend 可选「满足此条件时不消耗资源但仍走成功分支」
         public bool UseWaiveCondition = false;                       // ActSpend：是否启用 Condition 作为免耗条件
         public readonly List<EffectStep> ThenSteps = new List<EffectStep>();
@@ -228,6 +231,9 @@ namespace ArenaCardDiy.Core
             s.JumpMode = JumpMode;
             s.GridA = GridA;
             s.GridB = GridB;
+            s.RaiseTo = RaiseTo;
+            s.DurationTurns = DurationTurns;
+            s.Timing = Timing;
             s.Condition = Condition != null ? Condition.Clone() : new ConditionSpec();
             s.UseWaiveCondition = UseWaiveCondition;
             if (depth < MaxNestingDepth)
@@ -253,6 +259,7 @@ namespace ArenaCardDiy.Core
         {
             Kind = EffectCatalog.NormalizeActionKind(Kind);
             string defaultTarget = (Kind == EffectCatalog.ActAttack || Kind == EffectCatalog.ActDirectDamage
+                || Kind == EffectCatalog.ActLoseHpMaxHp
                 || Kind == EffectCatalog.ActSkipTurn || Kind == EffectCatalog.ActSkipNextCard
                 || Kind == EffectCatalog.ActTransferBuff || Kind == EffectCatalog.ActDebuffPotency)
                 ? EffectCatalog.TargetEnemy
@@ -287,13 +294,23 @@ namespace ArenaCardDiy.Core
             if (FilterName.Length > 24) FilterName = FilterName.Substring(0, 24);
             TransferMode = EffectCatalog.NormalizeTransferMode(TransferMode);
             PotencyTarget = EffectCatalog.NormalizePotencyTarget(PotencyTarget);
-            Scope = EffectCatalog.NormalizeScope(Scope);
+            if (Kind == EffectCatalog.ActCardAtkMod)
+                Scope = string.Equals(Scope, EffectCatalog.AtkModConvertHpMax, System.StringComparison.OrdinalIgnoreCase)
+                    ? EffectCatalog.AtkModConvertHpMax : EffectCatalog.AtkModAdd;
+            else if (Kind == EffectCatalog.ActDirectDamage)
+                Scope = string.Equals(Scope, EffectCatalog.DmgModeHitDef, System.StringComparison.OrdinalIgnoreCase)
+                    ? EffectCatalog.DmgModeHitDef : EffectCatalog.DmgModeReduceHp;
+            else
+                Scope = EffectCatalog.NormalizeScope(Scope);
             SwapMode = EffectCatalog.NormalizeSwapMode(SwapMode);
             JumpMode = EffectCatalog.NormalizeJumpMode(JumpMode);
             if (GridA < 1) GridA = 1;
             if (GridA > 8) GridA = 8;
             if (GridB < 1) GridB = 1;
             if (GridB > 8) GridB = 8;
+            if (DurationTurns < 0) DurationTurns = 0;
+            if (DurationTurns > 99) DurationTurns = 99;
+            Timing = EffectCatalog.NormalizeTiming(Timing);
 
             if (Condition == null) Condition = new ConditionSpec();
             Condition.Normalize();
@@ -379,6 +396,8 @@ namespace ArenaCardDiy.Core
         public string Timing = EffectCatalog.TrigTurnStart;
         public string FilterName = ""; // before_card / after_card / enemy_before_card / enemy_after_card 匹配牌名或类别关键词（空=任意牌）
         public int MaxTriggers = 0; // 0 = 不限次数
+        public int DurationTurns = 0; // 0 = 本场持续，>0 = 持续 N 回合
+        public int Threshold = 1; // 每累计 N 点触发 1 次（on_def_loss 等）
         public bool PassiveInDeck = false;
         public readonly List<EffectStep> Steps = new List<EffectStep>();
 
@@ -388,6 +407,8 @@ namespace ArenaCardDiy.Core
             h.Timing = Timing;
             h.FilterName = FilterName ?? "";
             h.MaxTriggers = MaxTriggers;
+            h.DurationTurns = DurationTurns;
+            h.Threshold = Threshold;
             h.PassiveInDeck = PassiveInDeck;
             for (int i = 0; i < Steps.Count; i++)
             {
@@ -403,6 +424,10 @@ namespace ArenaCardDiy.Core
             if (FilterName.Length > 24) FilterName = FilterName.Substring(0, 24);
             if (MaxTriggers < 0) MaxTriggers = 0;
             if (MaxTriggers > 99) MaxTriggers = 99;
+            if (DurationTurns < 0) DurationTurns = 0;
+            if (DurationTurns > 99) DurationTurns = 99;
+            if (Threshold < 1) Threshold = 1;
+            if (Threshold > 999) Threshold = 999;
             for (int i = Steps.Count - 1; i >= 0; i--)
             {
                 if (Steps[i] == null) Steps.RemoveAt(i);

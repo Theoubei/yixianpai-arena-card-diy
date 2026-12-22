@@ -553,7 +553,7 @@ namespace ArenaCardDiy.Game
             sb.Append(",\"message\":");
             sb.Append(DiyCardJson.EscapeString(message ?? ""));
             sb.Append(",\"version\":");
-            sb.Append(DiyCardJson.EscapeString(_ctx != null ? _ctx.Version : "0.4.0"));
+            sb.Append(DiyCardJson.EscapeString(_ctx != null ? _ctx.Version : "0.5.2"));
             sb.Append(",\"selectedIndex\":");
             sb.Append(_mod.Library.SelectedIndex.ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"cards\":");

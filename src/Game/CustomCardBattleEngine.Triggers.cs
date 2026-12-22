@@ -12,19 +12,20 @@ namespace ArenaCardDiy.Game
     {
         // ── 回合开始 / 回合结束 / 掉血与回复触发器 ─────────────────────────
 
-        bool OnTurnStartViaKeYin(HookContext h)
+        const int BuffJiLuHuiHeShu = 795;
+
+        void OnTurnStartConfirmed(BattleCharacter owner)
         {
-            if (!ArenaDetector.IsInArena()) return true;
-            BattleCharacter owner = h.Instance as BattleCharacter;
-            if (owner != null)
+            if (owner == null) return;
+            IncrementTurnNumber(owner);
+            if (GetTurnNumber(owner) > 1)
             {
-                IncrementTurnNumber(owner);
-                if (_activeTriggers.Count > 0)
-                {
-                    FireTriggers(owner, EffectCatalog.TrigTurnStart, false, _playSeq, null, null);
-                }
+                TickTimedRulesForOwner(owner);
             }
-            return true;
+            if (_activeTriggers.Count > 0)
+            {
+                FireTriggers(owner, EffectCatalog.TrigTurnStart, false, _playSeq, null, null);
+            }
         }
 
         void OnTurnEndedPostfix(HookContext h)
@@ -135,6 +136,7 @@ namespace ArenaCardDiy.Game
 
                     enc.RemainingCharges--;
                     if (enc.RemainingCharges <= 0) _activeAttackEnchants.RemoveAt(i);
+                    RefreshStatusHud(src);
 
                     bonusDmg += enc.BonusDamage;
                     if (enc.IgnoreDef) needIgnoreDef = true;
@@ -295,6 +297,15 @@ namespace ArenaCardDiy.Game
             else if (h.Args[0] is int) buffId = (int)h.Args[0];
             if (buffId <= 0 || buffId == EffectCatalog.BuffTiPo) return true;
 
+            // BattleCharacter.OnTurnStarted 首条无条件调用 ModifyBuffValue(795, +1)：
+            // 零新增钩子、同步触发、无刻印牌或无法行动时也 100% 稳定触发每回合开始与限时规则倒计时
+            if (buffId == BuffJiLuHuiHeShu && (int)h.Args[1] > 0)
+            {
+                BattleCharacter turnOwner = h.Instance as BattleCharacter;
+                if (turnOwner != null) OnTurnStartConfirmed(turnOwner);
+                return true;
+            }
+
             if (TryInterceptReplaceOnDelta(h, 1, EffectCatalog.RepBuff, buffId)) return true;
             if (EffectCatalog.IsDebuff(buffId) && TryInterceptReplaceOnDelta(h, 1, EffectCatalog.RepDebuffAny, buffId)) return true;
 
@@ -307,10 +318,94 @@ namespace ArenaCardDiy.Game
 
         bool OnModifyDefPrefix(HookContext h)
         {
+            BattleCharacter owner = h.Instance as BattleCharacter;
+            int beforeDef = (owner != null && owner.battleTempData != null) ? owner.battleTempData.def : 0;
+            if (_defBeforeDepth < _defBeforeStack.Length) _defBeforeStack[_defBeforeDepth] = beforeDef;
+            _defBeforeDepth++;
             if (TryHandleFallbackCastSentinel(h)) return true;
             if (TryInterceptReplaceOnDelta(h, 0, EffectCatalog.RepDef, 0)) return true;
             ApplyModifierDelta(h, 0, EffectCatalog.ModDef, 0);
             return true;
+        }
+
+        void OnModifyDefPostfix(HookContext h)
+        {
+            int beforeDef = 0;
+            if (_defBeforeDepth > 0)
+            {
+                _defBeforeDepth--;
+                if (_defBeforeDepth < _defBeforeStack.Length) beforeDef = _defBeforeStack[_defBeforeDepth];
+            }
+            if (!ArenaDetector.IsInArena() || _activeTriggers.Count == 0) return;
+            BattleCharacter owner = h.Instance as BattleCharacter;
+            if (owner == null || owner.battleTempData == null) return;
+            int lost = beforeDef - owner.battleTempData.def;
+            if (lost > 0)
+            {
+                FireDefLossTriggers(owner, lost);
+            }
+        }
+
+        void OnHasBuffPostfix(HookContext h)
+        {
+            if (_activeStatAliases.Count == 0 || _inAliasRead || !ArenaDetector.IsInArena()) return;
+            if (h.Result is bool && (bool)h.Result) return;
+            BattleCharacter owner = h.Instance as BattleCharacter;
+            if (owner == null || h.Args == null || h.Args.Length < 1) return;
+            int buffId = ReadBuffIdArg(h.Args[0]);
+            if (buffId <= 0) return;
+            if (GetStatAliasBonus(owner, buffId) > 0) h.Result = true;
+        }
+
+        void OnGetBuffValuePostfix(HookContext h)
+        {
+            if (_activeStatAliases.Count == 0 || _inAliasRead || !ArenaDetector.IsInArena()) return;
+            BattleCharacter owner = h.Instance as BattleCharacter;
+            if (owner == null || h.Args == null || h.Args.Length < 1) return;
+            int buffId = ReadBuffIdArg(h.Args[0]);
+            if (buffId <= 0) return;
+            int bonus = GetStatAliasBonus(owner, buffId);
+            if (bonus <= 0) return;
+            int baseVal = (h.Result is int) ? (int)h.Result : 0;
+            long sum = (long)baseVal + (long)bonus;
+            h.Result = sum > int.MaxValue ? int.MaxValue : (int)sum;
+        }
+
+        static int ReadBuffIdArg(object arg)
+        {
+            if (arg is BuffType) return (int)(BuffType)arg;
+            if (arg is int) return (int)arg;
+            return 0;
+        }
+
+        int GetStatAliasBonus(BattleCharacter owner, int targetBuffId)
+        {
+            int total = 0;
+            _inAliasRead = true;
+            try
+            {
+                for (int i = 0; i < _activeStatAliases.Count; i++)
+                {
+                    ActiveStatAlias a = _activeStatAliases[i];
+                    if (a.Owner != owner || a.TargetBuffId != targetBuffId) continue;
+                    int v = ReadAliasSourceStat(owner, a.SourceStat);
+                    if (v > 0) total += v;
+                }
+            }
+            finally
+            {
+                _inAliasRead = false;
+            }
+            return total;
+        }
+
+        static int ReadAliasSourceStat(BattleCharacter c, string sourceStat)
+        {
+            if (c == null || c.battleTempData == null) return 0;
+            if (sourceStat == EffectCatalog.ResDef) return c.battleTempData.def;
+            if (sourceStat == EffectCatalog.ResHp) return c.battleTempData.hp;
+            if (sourceStat == EffectCatalog.ResTiPo) return c.GetBuffValue(BuffType.TiPo);
+            return c.battleTempData.anima;
         }
 
         bool OnModifyAnimaPrefix(HookContext h)
@@ -459,11 +554,220 @@ namespace ArenaCardDiy.Game
             active.FilterName = th.FilterName ?? "";
             active.MaxTriggers = th.MaxTriggers;
             active.TriggeredCount = 0;
+            active.RemainingTurns = th.DurationTurns;
+            active.Threshold = th.Threshold < 1 ? 1 : th.Threshold;
+            active.Accum = 0;
             active.Steps = th.Steps;
             active.SourceCardItem = ci;
             active.RegisteredOnPlaySeq = playSeq;
             active.BaseCardId = baseId;
             _activeTriggers.Add(active);
+            RefreshStatusHud(owner);
+        }
+
+        void RegisterTimedTrigger(BattleCharacter owner, CardItem ci, string timing, string filterName, int threshold, int durationTurns, List<EffectStep> steps, int baseId)
+        {
+            if (owner == null || steps == null || steps.Count == 0) return;
+            var active = new ActiveTrigger();
+            active.Owner = owner;
+            active.Timing = EffectCatalog.NormalizeTiming(timing);
+            active.FilterName = filterName ?? "";
+            active.MaxTriggers = 0;
+            active.TriggeredCount = 0;
+            active.RemainingTurns = durationTurns < 0 ? 0 : durationTurns;
+            active.Threshold = threshold < 1 ? 1 : threshold;
+            active.Accum = 0;
+            active.Steps = steps;
+            active.SourceCardItem = ci;
+            active.RegisteredOnPlaySeq = _playSeq;
+            active.BaseCardId = baseId;
+            _activeTriggers.Add(active);
+            RefreshStatusHud(owner);
+        }
+
+        void RegisterStatAlias(BattleCharacter owner, string sourceStat, int targetBuffId, int durationTurns)
+        {
+            if (owner == null || targetBuffId <= 0) return;
+            string src = EffectCatalog.NormalizeSpendResource(sourceStat);
+            for (int i = 0; i < _activeStatAliases.Count; i++)
+            {
+                ActiveStatAlias ex = _activeStatAliases[i];
+                if (ex.Owner == owner && ex.TargetBuffId == targetBuffId && ex.SourceStat == src)
+                {
+                    if (durationTurns <= 0) ex.RemainingTurns = 0;
+                    else if (ex.RemainingTurns > 0) ex.RemainingTurns += durationTurns;
+                    RefreshStatusHud(owner);
+                    return;
+                }
+            }
+            var a = new ActiveStatAlias();
+            a.Owner = owner;
+            a.SourceStat = src;
+            a.TargetBuffId = targetBuffId;
+            a.RemainingTurns = durationTurns < 0 ? 0 : durationTurns;
+            _activeStatAliases.Add(a);
+            RefreshStatusHud(owner);
+        }
+
+        void RegisterCostSub(BattleCharacter owner, string filterName, string resource, int buffId, int costAmount, int durationTurns)
+        {
+            if (owner == null || costAmount <= 0) return;
+            string fl = filterName ?? "";
+            string res = EffectCatalog.NormalizeSpendResource(resource);
+            for (int i = 0; i < _activeCostSubs.Count; i++)
+            {
+                ActiveCostSub ex = _activeCostSubs[i];
+                if (ex.Owner == owner && ex.FilterName == fl && ex.Resource == res && ex.BuffId == buffId && ex.CostAmount == costAmount)
+                {
+                    if (durationTurns <= 0) ex.RemainingTurns = 0;
+                    else if (ex.RemainingTurns > 0) ex.RemainingTurns += durationTurns;
+                    RefreshStatusHud(owner);
+                    return;
+                }
+            }
+            var s = new ActiveCostSub();
+            s.Owner = owner;
+            s.FilterName = fl;
+            s.Resource = res;
+            s.BuffId = buffId;
+            s.CostAmount = costAmount;
+            s.RemainingTurns = durationTurns < 0 ? 0 : durationTurns;
+            _activeCostSubs.Add(s);
+            RefreshStatusHud(owner);
+        }
+
+        void TickTimedRulesForOwner(BattleCharacter owner)
+        {
+            if (owner == null) return;
+            bool changed = false;
+            for (int i = _activeTriggers.Count - 1; i >= 0; i--)
+            {
+                ActiveTrigger t = _activeTriggers[i];
+                if (t.Owner != owner || t.RemainingTurns <= 0) continue;
+                t.RemainingTurns--;
+                if (t.RemainingTurns <= 0) _activeTriggers.RemoveAt(i);
+                changed = true;
+            }
+            for (int i = _activeStatAliases.Count - 1; i >= 0; i--)
+            {
+                ActiveStatAlias a = _activeStatAliases[i];
+                if (a.Owner != owner || a.RemainingTurns <= 0) continue;
+                a.RemainingTurns--;
+                if (a.RemainingTurns <= 0) _activeStatAliases.RemoveAt(i);
+                changed = true;
+            }
+            for (int i = _activeCostSubs.Count - 1; i >= 0; i--)
+            {
+                ActiveCostSub s = _activeCostSubs[i];
+                if (s.Owner != owner || s.RemainingTurns <= 0) continue;
+                s.RemainingTurns--;
+                if (s.RemainingTurns <= 0) _activeCostSubs.RemoveAt(i);
+                changed = true;
+            }
+            if (changed) RefreshStatusHud(owner);
+        }
+
+        void FireDefLossTriggers(BattleCharacter owner, int lostDef)
+        {
+            if (owner == null || lostDef <= 0 || _triggerDepth >= MaxTriggerRecursionDepth) return;
+            if (IsCharacterDead(owner)) return;
+            BattleCharacter opponent = ResolveOpponent(owner);
+            if (opponent == null || IsCharacterDead(opponent)) return;
+
+            _triggerDepth++;
+            try
+            {
+                for (int i = 0; i < _activeTriggers.Count; i++)
+                {
+                    ActiveTrigger trig = _activeTriggers[i];
+                    if (trig.Owner != owner || trig.Timing != EffectCatalog.TrigOnDefLoss) continue;
+                    if (trig.MaxTriggers > 0 && trig.TriggeredCount >= trig.MaxTriggers) continue;
+
+                    int thr = trig.Threshold < 1 ? 1 : trig.Threshold;
+                    trig.Accum += lostDef;
+                    int fires = trig.Accum / thr;
+                    if (fires <= 0) continue;
+                    trig.Accum -= fires * thr;
+
+                    for (int f = 0; f < fires; f++)
+                    {
+                        if (IsCharacterDead(owner) || IsCharacterDead(opponent)) break;
+                        if (trig.MaxTriggers > 0 && trig.TriggeredCount >= trig.MaxTriggers) break;
+                        trig.TriggeredCount++;
+                        var adapter = new BattleEffectAdapter(this, owner, opponent, null, trig.SourceCardItem, null, trig.BaseCardId);
+                        adapter.SeedLocalContext(lostDef, false);
+                        var atkSink = new SecondaryAttackSink(this, owner, opponent);
+                        EffectEvaluator.ExecuteAllSync(trig.Steps, adapter, adapter, atkSink.OnAttack);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (_ctx != null) _ctx.Log.Error("失去防御触发器执行异常", ex);
+            }
+            finally
+            {
+                _triggerDepth--;
+            }
+        }
+
+        void RefreshStatusHud(BattleCharacter owner)
+        {
+            if (_statusHud == null || owner == null) return;
+            bool isRight = owner.battleExecuter != null && owner == owner.battleExecuter.rightCharacter;
+            var lines = new List<string>();
+            for (int i = 0; i < _activeStatAliases.Count; i++)
+            {
+                ActiveStatAlias a = _activeStatAliases[i];
+                if (a.Owner != owner) continue;
+                string dur = a.RemainingTurns > 0 ? ("(" + N(a.RemainingTurns) + "回合)") : "(持续)";
+                lines.Add(EffectCatalog.SpendResourceDisplay(a.SourceStat, 0) + "→" + EffectCatalog.GetBuffDisplayName(a.TargetBuffId) + " " + dur);
+            }
+            for (int i = 0; i < _activeCostSubs.Count; i++)
+            {
+                ActiveCostSub s = _activeCostSubs[i];
+                if (s.Owner != owner) continue;
+                string tag = string.IsNullOrEmpty(s.FilterName) ? "牌" : ("「" + s.FilterName + "」");
+                string dur = s.RemainingTurns > 0 ? ("(" + N(s.RemainingTurns) + "回合)") : "(持续)";
+                lines.Add(tag + "改耗" + N(s.CostAmount) + EffectCatalog.SpendResourceDisplay(s.Resource, s.BuffId) + " " + dur);
+            }
+            for (int i = 0; i < _activeTriggers.Count; i++)
+            {
+                ActiveTrigger t = _activeTriggers[i];
+                if (t.Owner != owner) continue;
+                if (t.MaxTriggers > 0 && t.TriggeredCount >= t.MaxTriggers) continue;
+                string label = t.Timing == EffectCatalog.TrigOnDefLoss
+                    ? ("每失" + N(t.Threshold < 1 ? 1 : t.Threshold) + "防触发")
+                    : EffectCatalog.TimingDisplay(t.Timing, t.FilterName);
+                string dur = t.RemainingTurns > 0 ? ("(" + N(t.RemainingTurns) + "回合)") : "(持续)";
+                lines.Add(label + " " + dur);
+            }
+            for (int i = 0; i < _activeModifiers.Count; i++)
+            {
+                ActiveModifier m = _activeModifiers[i];
+                if (m.Owner != owner) continue;
+                lines.Add(EffectCatalog.ModifierTargetDisplay(m.TargetKind, m.BuffId) + (m.Bonus >= 0 ? "+" : "") + N(m.Bonus));
+            }
+            for (int i = 0; i < _activeReplaces.Count; i++)
+            {
+                ActiveReplace r = _activeReplaces[i];
+                if (r.Owner != owner) continue;
+                lines.Add(EffectCatalog.ReplaceSourceDisplay(r.SourceKind, r.SourceBuffId, r.FilterName) + "替换");
+            }
+            for (int i = 0; i < _activeEnchants.Count; i++)
+            {
+                ActiveEnchant e = _activeEnchants[i];
+                if (e.Owner != owner || e.RemainingCharges <= 0) continue;
+                string tag = string.IsNullOrEmpty(e.FilterName) ? "牌" : ("「" + e.FilterName + "」");
+                lines.Add("下" + N(e.RemainingCharges) + "张" + tag + "附魔");
+            }
+            for (int i = 0; i < _activeAttackEnchants.Count; i++)
+            {
+                ActiveAttackEnchant ae = _activeAttackEnchants[i];
+                if (ae.Owner != owner || ae.RemainingCharges <= 0) continue;
+                lines.Add("下" + N(ae.RemainingCharges) + "次攻+" + N(ae.BonusDamage));
+            }
+            _statusHud.UpdateSide(isRight, lines);
         }
 
         void RegisterPlanModifiers(BattleCharacter owner, StarEffectPlan plan, bool skipPassiveInDeck)
@@ -489,6 +793,7 @@ namespace ArenaCardDiy.Game
             active.MaxTriggers = m.MaxTriggers;
             active.TriggeredCount = 0;
             _activeModifiers.Add(active);
+            RefreshStatusHud(owner);
         }
 
         void RegisterPlanReplaces(BattleCharacter owner, StarEffectPlan plan, int baseId, int playSeq, bool skipPassiveInDeck)
@@ -517,6 +822,7 @@ namespace ArenaCardDiy.Game
             active.RegisteredOnPlaySeq = playSeq;
             active.BaseCardId = baseId;
             _activeReplaces.Add(active);
+            RefreshStatusHud(owner);
         }
 
         void RegisterPlanPotencies(BattleCharacter owner, BattleCharacter opponent, StarEffectPlan plan, bool skipPassiveInDeck)
