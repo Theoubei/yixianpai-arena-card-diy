@@ -15,6 +15,8 @@ namespace ArenaCardDiy
     public sealed class ArenaCardDiyMod : YxMod
     {
         public const string LibraryDataKey = "playableLibraryJson";
+        public const string LibrarySavedTicksKey = "playableLibrarySavedUtcTicks";
+        public const string LibraryTruncatedKey = "playableLibraryTruncated";
 
         readonly PlayableCardLibrary _library = new PlayableCardLibrary();
         ConfigEntry<string> _defaultAuthor;
@@ -192,25 +194,57 @@ namespace ArenaCardDiy
         public void SaveLibraryNow()
         {
             if (Context == null) return;
+            bool localSaved = false;
+            string savedLocalPath = null;
 #if YX_GAME
-            // 本地完整文件持久化：彻底突破 MOD 管理器单键 256KB 上限，支持大卡组无损保存
+            // 本地完整文件持久化：独立存放在 CardDiy/ArenaCardDiy/ 子目录，主文件不可写时自动落盘恢复副本
             if (_cardDiy != null)
             {
                 string fullErr;
+                bool usedRecovery;
                 string fullCompact = _library.ExportAllJson(false);
-                if (!_cardDiy.TrySaveLocalLibraryFile(fullCompact, out fullErr))
+                localSaved = _cardDiy.TrySaveLocalLibraryFile(fullCompact, out savedLocalPath, out usedRecovery, out fullErr);
+                if (!localSaved)
                 {
-                    Context.Log.Warn("写入本地完整卡库文件失败：" + (fullErr ?? ""));
+                    Context.Log.Error("写入本地完整卡库与恢复副本均失败：" + (fullErr ?? "未知错误"));
+                }
+                else if (usedRecovery)
+                {
+                    Context.Log.Warn("写入主存档失败（" + (fullErr ?? "未知原因") + "），完整卡库已写入恢复副本：" + (savedLocalPath ?? ""));
                 }
             }
 #endif
             bool truncated;
             string compact = _library.BuildStorageJson(out truncated);
+            long savedTicks = DateTime.UtcNow.Ticks;
+#if YX_GAME
+            if (localSaved && !string.IsNullOrEmpty(savedLocalPath))
+            {
+                try { savedTicks = System.IO.File.GetLastWriteTimeUtc(savedLocalPath).Ticks; }
+                catch (Exception) { }
+            }
+#endif
+
             if (truncated)
             {
-                Context.Log.Info("自定义卡库体积超过 190KB，已由本地完整文件 arena_playable_library.json 无损持久化");
+                if (localSaved)
+                {
+                    Context.Data.Set(LibraryDataKey, compact);
+                    Context.Data.Set(LibrarySavedTicksKey, savedTicks);
+                    Context.Data.Set(LibraryTruncatedKey, true);
+                    Context.Log.Info("自定义卡库体积超过 190KB，已由本地完整文件 " + (savedLocalPath ?? LocalLibraryStore.PrimaryFileName) + " 无损持久化");
+                }
+                else
+                {
+                    // 本地完整文件与恢复副本均失败时，绝不用截断后的子集覆盖管理器存档，也不误报无损保存
+                    Context.Log.Warn("自定义卡库体积超过 190KB 且本地存档写入失败，已保留管理器旧副本避免截断覆盖，请检查 CardDiy/ArenaCardDiy 目录权限");
+                }
+                return;
             }
+
             Context.Data.Set(LibraryDataKey, compact);
+            Context.Data.Set(LibrarySavedTicksKey, savedTicks);
+            Context.Data.Set(LibraryTruncatedKey, false);
         }
 
         public void NotifyUser(string message)
@@ -238,9 +272,19 @@ namespace ArenaCardDiy
             _cardDiy = new Game.CardDiyBridge(ctx);
             _cardDiy.EnsureWorkspace();
             string localJson;
-            if (_cardDiy.TryLoadLocalLibraryFile(out localJson))
+            string localPath;
+            long localTicks;
+            if (_cardDiy.TryLoadLocalLibraryFile(out localJson, out localPath, out localTicks))
             {
-                _library.LoadFromStorageJson(localJson);
+                long dataTicks = ctx.Data.Get<long>(LibrarySavedTicksKey, 0L);
+                bool dataTruncated = ctx.Data.Get<bool>(LibraryTruncatedKey, false);
+                string savedJson = ctx.Data.Get<string>(LibraryDataKey, "");
+                bool dataEmpty = string.IsNullOrEmpty(savedJson) || savedJson.Trim().Length == 0;
+                // 仅当管理器数据截断/为空/无时间戳，或本地完整文件（含恢复副本）不旧于管理器数据时才加载本地文件，防止只读旧文件回滚新编辑
+                if (dataEmpty || dataTruncated || dataTicks <= 0L || localTicks >= dataTicks)
+                {
+                    _library.LoadFromStorageJson(localJson);
+                }
             }
             _registry = new Game.CustomCardRegistry(ctx, _library);
             _visualHooks = new Game.CustomCardVisualHooks(ctx, _registry, _cardDiy);

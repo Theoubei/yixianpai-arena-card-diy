@@ -4,11 +4,11 @@
 
 > **安全边界**：`sandboxOnly: true`，仅在 `ArenaDetector.IsInArena()` 离线练习场激活时注入自定义牌，返回大厅或停用 Mod 时自动卸载并清理状态，绝不污染正常联机对局。
 
-## 核心能力（v0.7.1）
+## 核心能力（v0.7.2）
 
 - **前置生态无缝联动（不修改 `card-diy/` 与 `arena`）**：
   - 直接复用 `CardDiy.dll` 的 `DiyCard` v4 数据模型、`OffscreenCardStudio`（1:1 离屏 `CardItem` 渲染，含两卡融合斜切双立绘、`DreamCardUI` 梦境卡面、5 档品质流光与原版皮肤）、`CustomArtLoader`（共享 `CardDiy/Images/` 自定义 PNG 立绘）与 `StudioLauncher`。
-  - 实时拉取 `card-diy` 卡库并支持双向 v4 JSON（单卡 / 卡包 / **本地 `.json` 文件选择** / 剪贴板）导入导出；支持**按 ID/卡名智能合并更新（去重并保留稳定 ID 与既有效果）**、本地完整文件持久化（`<CardDiy>/arena_playable_library.json` 彻底突破 256KB 单键上限）、门派筛选、批量启停与批量删除。
+  - 实时拉取 `card-diy` 卡库并支持双向 v4 JSON（单卡 / 卡包 / **本地 `.json` 文件选择** / 剪贴板）导入导出；支持**按 ID/卡名智能合并更新（去重并保留稳定 ID 与既有效果）**、本地完整文件持久化（`<CardDiy>/ArenaCardDiy/arena_playable_library.json` 原子写入与崩溃恢复，彻底突破 256KB 单键上限）、门派筛选、批量启停与批量删除。
   - 配套独立外部 **AI 效果转译工具**（`tools/ai-effect-translator.html` + `tools/AI_EFFECT_PROMPT.md`，零安装双击即用，不占 Mod zip 体积）：载入 `card-diy` 卡面 JSON → 一键复制 AI 提示词 → 粘贴 AI 输出简写 JSON → 校验并无损合并为双端兼容标准包。
 - **1/2/3 星独立可视化积木效果编排（`effectVersion = 3`）**：
   - **基础与进阶动作**：多段 / 随机区间 / 无视防御攻击、本牌攻击修正/转化为减生命及上限（`card_atk_mod` / `lose_hp_max_hp`）、加防（自动写 `last_delta`）、增减灵气、回血、生命流失/造成伤害、增减生命上限、加减体魄、增减/加至 N 层 Buff（`raiseTo`，含原生 `焦土(801)`、`累计加生命(313)`、`本回合失防计数(806)`、`累计加身法(810)` 等）、**减伤次数盾（`damage_reduce`）**、**激活后格五行（`activate_next_wuxing`）**、属性视为 Buff（`stat_alias`）、耗灵改耗指定资源（`cost_sub`）、条件与上限再动、木刺 / 加攻转木刺、七星定魂停回合、转移 Buff、保序跳过下张牌（记录被跳过星级与卡名）/ 跳至第 N 格或关键词牌、逆序出牌与换位、清除/减半负面、激活星位、临时升级牌组卡牌、下张牌/下次攻击（支持关键词与动态公式）附带效果，以及甜咸粽子与马牌活动机制。
@@ -50,4 +50,4 @@ arena-card-diy/
 powershell -ExecutionPolicy Bypass -File .\arena-card-diy\build.ps1 -Pack
 ```
 
-脚本将依次完成：前端内联压缩 → Release 编译 → `yx-patch check` → `dotnet test` → `yx-patch pack`，产物输出至 `arena-card-diy/dist/com.cuanbei.arenacarddiy-0.7.1.zip`。
+脚本将依次完成：前端内联压缩 → Release 编译 → `yx-patch check` → `dotnet test` → `yx-patch pack`，产物输出至 `arena-card-diy/dist/com.cuanbei.arenacarddiy-0.7.2.zip`。

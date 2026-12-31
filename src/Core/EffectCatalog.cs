@@ -327,7 +327,7 @@ namespace ArenaCardDiy.Core
         public const int BuffTiaoZhiShangZhang = 389;
         public const int BuffShiYu = 392;
         public const int BuffShiZhi = 393;
-        public const int BuffHongZaoZong = 394;
+        public const int BuffXiaCiJiaShengMingDuoJia = 394;
         public const int BuffJianShuiZongTian = 396;
         public const int BuffDouShaZong = 397;
         public const int BuffXianGuoBaoZong = 399;
@@ -418,7 +418,6 @@ namespace ArenaCardDiy.Core
             BuffHuiFu,
             BuffShiYu,
             BuffShiZhi,
-            BuffHongZaoZong,
             BuffJianShuiZongTian,
             BuffDouShaZong,
             BuffXianGuoBaoZong,
@@ -558,7 +557,7 @@ namespace ArenaCardDiy.Core
             new BuffMeta(BuffLongMaJingShen, "LongMaJingShen", "马牌·龙马精神", "special"),
             new BuffMeta(BuffShiYu, "ShiYu", "粽子·食欲", "special"),
             new BuffMeta(BuffShiZhi, "ShiZhi", "粽子·食滞", "special"),
-            new BuffMeta(BuffHongZaoZong, "HongZaoZong", "粽子·红枣粽", "special"),
+            new BuffMeta(BuffXiaCiJiaShengMingDuoJia, "XiaCiJiaShengMingDuoJia", "下次加生命多加", "special"),
             new BuffMeta(BuffJianShuiZongTian, "JianShuiZongTian", "粽子·碱水粽(甜)", "special"),
             new BuffMeta(BuffDouShaZong, "DouShaZong", "粽子·豆沙粽", "special"),
             new BuffMeta(BuffXianGuoBaoZong, "XianGuoBaoZong", "粽子·鲜果宝粽", "special"),

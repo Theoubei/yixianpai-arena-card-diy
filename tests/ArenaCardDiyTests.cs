@@ -1052,7 +1052,7 @@ namespace ArenaCardDiy.Tests
             state.TurnNumber = 2;
             state.PrevCardName = "崩拳·连";
             state.NextCardName = "云剑·凌波";
-            state.SelfBuffs[EffectCatalog.BuffHongZaoZong] = 1;
+            state.SelfBuffs[EffectCatalog.BuffDouShaZong] = 1;
             state.SelfBuffs[EffectCatalog.BuffShiYu] = 2;
 
             Assert.True(EffectEvaluator.EvaluateCondition(new ConditionSpec { Kind = EffectCatalog.CondXianJi }, state));
@@ -2012,6 +2012,149 @@ namespace ArenaCardDiy.Tests
             Assert.Equal(0, sQingTian.SelfDef);
             Assert.Single(qtAtks);
             Assert.Equal(29, qtAtks[0].Value);
+        }
+
+        [Fact]
+        public void V072_AttackPotency_And_DamageReduceTracker_Regression()
+        {
+            // 1. 虚弱/破绽自定义倍率注入原生 YinFuYuJian 查询：破绽+20% -> 60%，虚弱-15% -> 25%
+            var srcMgr = new object();
+            var dstMgr = new object();
+            var pot = new AttackPotency(srcMgr, dstMgr, -15, 20);
+            pot.Observe(dstMgr, false, true);
+            Assert.True(pot.HasRate(dstMgr, false));
+            Assert.Equal(60, pot.ReadRate(dstMgr, 0));
+            Assert.False(pot.HasRate(dstMgr, false));
+
+            pot.Observe(srcMgr, true, true);
+            Assert.True(pot.HasRate(srcMgr, false));
+            Assert.Equal(25, pot.ReadRate(srcMgr, 0));
+
+            // 无视虚弱时不得凭空造出虚弱倍率
+            pot.Observe(srcMgr, true, true);
+            pot.Observe(srcMgr, true, false);
+            Assert.False(pot.HasRate(srcMgr, false));
+
+            // 自伤场景下攻防为同一对象，破绽与虚弱两次读取互不干扰，且叠加真实音符玉简(60)
+            var selfMgr = new object();
+            var selfPot = new AttackPotency(selfMgr, selfMgr, -15, 20);
+            selfPot.Observe(selfMgr, false, true);
+            Assert.True(selfPot.HasRate(selfMgr, true));
+            Assert.Equal(80, selfPot.ReadRate(selfMgr, 60));
+            selfPot.Observe(selfMgr, true, true);
+            Assert.True(selfPot.HasRate(selfMgr, true));
+            Assert.Equal(45, selfPot.ReadRate(selfMgr, 60));
+
+            // 2. 减伤次数盾验收：下 1 次减 3，连续受两次 5 点普通伤害 -> 依次为 2、5
+            var defender = new object();
+            var tracker = new DamageReduceTracker();
+            tracker.Add(defender, 1, 3, 0);
+            bool consumed1;
+            int dmg1 = tracker.Apply(defender, 5, out consumed1);
+            Assert.True(consumed1);
+            Assert.Equal(2, dmg1);
+            bool consumed2;
+            int dmg2 = tracker.Apply(defender, 5, out consumed2);
+            Assert.False(consumed2);
+            Assert.Equal(5, dmg2);
+
+            // 保底 1 点伤害与限时过期
+            tracker.Add(defender, 2, 10, 1);
+            bool consumed3;
+            Assert.Equal(1, tracker.Apply(defender, 4, out consumed3));
+            Assert.True(consumed3);
+            Assert.True(tracker.TickTurn(defender));
+            bool consumed4;
+            Assert.Equal(4, tracker.Apply(defender, 4, out consumed4));
+            Assert.False(consumed4);
+        }
+
+        [Fact]
+        public void V072_ZongZiBuffIds_Excludes394_And_CountsOnlyRealZongZi()
+        {
+            // 394 在 2026-12-31 新版中为 XiaCiJiaShengMingDuoJia（招式词缀 283），绝不能计入粽子种类
+            Assert.DoesNotContain(394, EffectCatalog.ZongZiBuffIds);
+
+            var st = new FakeBattleState();
+            st.SelfBuffs[394] = 3;
+            Assert.Equal(0, st.GetZongZiCount(false));
+
+            st.SelfBuffs[EffectCatalog.BuffDouShaZong] = 1;
+            st.SelfBuffs[EffectCatalog.BuffWuMiZong] = 2;
+            Assert.Equal(2, st.GetZongZiCount(false));
+        }
+
+        [Fact]
+        public void V072_LocalLibraryStore_SubdirIsolation_And_ReadOnlyRecovery_NoRollback()
+        {
+            string tempRoot = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "ArenaCardDiyStoreTest_" + System.Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tempRoot);
+            string primaryPath = LocalLibraryStore.ResolvePrimaryPath(tempRoot);
+            try
+            {
+                // 1. 首次保存到独立子目录 CardDiy/ArenaCardDiy/，根目录无任何 .json（避免 ImportLatestJson 误选）
+                var lib = new PlayableCardLibrary();
+                var c = new PlayableCard();
+                c.Visual.Id = "ro_test_1";
+                c.Visual.Name = "初始版本";
+                lib.AddCard(c);
+
+                string saved1;
+                bool rec1;
+                string err1;
+                Assert.True(LocalLibraryStore.TrySave(tempRoot, lib.ExportAllJson(false), out saved1, out rec1, out err1), err1);
+                Assert.False(rec1);
+                Assert.Equal(primaryPath, saved1);
+                Assert.Empty(System.IO.Directory.GetFiles(tempRoot, "*.json"));
+
+                // 2. 将主存档设为只读后编辑并保存 -> 自动落盘完整恢复副本，重启后无回滚
+                System.IO.File.SetAttributes(primaryPath, System.IO.FileAttributes.ReadOnly);
+                c.Visual.Name = "只读期间新编辑";
+                string saved2;
+                bool rec2;
+                string err2;
+                Assert.True(LocalLibraryStore.TrySave(tempRoot, lib.ExportAllJson(false), out saved2, out rec2, out err2));
+                Assert.True(rec2);
+                Assert.NotEqual(primaryPath, saved2);
+                Assert.True(System.IO.File.Exists(saved2));
+
+                string loadedJson;
+                string loadedPath;
+                long loadedTicks;
+                Assert.True(LocalLibraryStore.TryLoadNewest(tempRoot, out loadedJson, out loadedPath, out loadedTicks));
+                Assert.Equal(saved2, loadedPath);
+                PlayableJsonImportResult parsed = PlayableCardJson.Deserialize(loadedJson);
+                Assert.True(parsed.Ok, parsed.Error);
+                Assert.Equal("只读期间新编辑", parsed.Cards[0].Visual.Name);
+
+                // 3. 解除只读后再次保存 -> 写回主存档并清理恢复副本
+                System.IO.File.SetAttributes(primaryPath, System.IO.FileAttributes.Normal);
+                c.Visual.Name = "恢复正常写入";
+                string saved3;
+                bool rec3;
+                string err3;
+                Assert.True(LocalLibraryStore.TrySave(tempRoot, lib.ExportAllJson(false), out saved3, out rec3, out err3), err3);
+                Assert.False(rec3);
+                Assert.Equal(primaryPath, saved3);
+                Assert.False(System.IO.File.Exists(saved2));
+
+                Assert.True(LocalLibraryStore.TryLoadNewest(tempRoot, out loadedJson, out loadedPath, out loadedTicks));
+                Assert.Equal(primaryPath, loadedPath);
+                Assert.Equal("恢复正常写入", PlayableCardJson.Deserialize(loadedJson).Cards[0].Visual.Name);
+            }
+            finally
+            {
+                try
+                {
+                    if (System.IO.File.Exists(primaryPath))
+                        System.IO.File.SetAttributes(primaryPath, System.IO.FileAttributes.Normal);
+                    if (System.IO.Directory.Exists(tempRoot))
+                        System.IO.Directory.Delete(tempRoot, true);
+                }
+                catch (System.Exception) { }
+            }
         }
     }
 }

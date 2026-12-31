@@ -32,8 +32,11 @@ namespace ArenaCardDiy.Game
         sealed class ActiveCardFrame
         {
             public CardActionBase Action;
+            public object ExecContext;
             public BattleCardInfo CardInfo;
             public int GridPos = -1;
+            public bool HouZhaoEvaluated;
+            public bool HouZhaoResult;
             public BattleCharacter Src;
             public BattleCharacter Dst;
             public CardItem CardItem;
@@ -81,6 +84,8 @@ namespace ArenaCardDiy.Game
 
         sealed class CalcAttackFrame
         {
+            public object Execution;
+            public AttackPotency Potency;
             public BattleCharacter Src;
             public BattleCharacter Dst;
             public bool Skipped;
@@ -203,14 +208,6 @@ namespace ArenaCardDiy.Game
             public int BaseCardId;
         }
 
-        sealed class ActiveDamageReduce
-        {
-            public BattleCharacter Owner;
-            public int RemainingCharges;
-            public int ReduceAmount;
-            public int RemainingTurns;
-        }
-
         sealed class CardProgressEntry
         {
             public BattleCharacter Owner;
@@ -275,10 +272,13 @@ namespace ArenaCardDiy.Game
             readonly CardItem _cardItem;
             readonly ActiveCardFrame _frame;
             readonly BattleCardInfo _cardInfo;
+            readonly object _execContext;
             readonly int _baseCardId;
             int _localLastDelta;
             bool _localWounded;
             int _localEnchantGap;
+            bool _localHouZhaoEvaluated;
+            bool _localHouZhaoResult;
             string _localSkippedCardName = "";
 
             public BattleEffectAdapter(
@@ -289,7 +289,7 @@ namespace ArenaCardDiy.Game
                 CardItem cardItem,
                 ActiveCardFrame frame,
                 int baseCardId)
-                : this(engine, src, dst, action, cardItem, frame, frame != null ? frame.CardInfo : null, baseCardId)
+                : this(engine, src, dst, action, cardItem, frame, frame != null ? frame.CardInfo : null, frame != null ? frame.ExecContext : null, baseCardId)
             {
             }
 
@@ -301,6 +301,7 @@ namespace ArenaCardDiy.Game
                 CardItem cardItem,
                 ActiveCardFrame frame,
                 BattleCardInfo cardInfo,
+                object execContext,
                 int baseCardId)
             {
                 _engine = engine;
@@ -310,6 +311,7 @@ namespace ArenaCardDiy.Game
                 _cardItem = cardItem;
                 _frame = frame;
                 _cardInfo = cardInfo;
+                _execContext = execContext ?? (frame != null ? frame.ExecContext : null);
                 _baseCardId = baseCardId;
             }
 
@@ -442,9 +444,49 @@ namespace ArenaCardDiy.Game
             public bool IsHouZhao()
             {
                 if (_src == null) return false;
-                BattleCardInfo info = ResolveCurrentCardInfo();
-                if (info != null && info.hasUsed) return true;
-                return CharHasBuff(_src, BuffType.XiaCiHouZhaoZhiJieChuFa);
+                if (_frame != null && _frame.HouZhaoEvaluated) return _frame.HouZhaoResult;
+                if (_localHouZhaoEvaluated) return _localHouZhaoResult;
+
+                bool res = false;
+                object execCtx = _execContext ?? (_frame != null ? _frame.ExecContext : null);
+                bool usedNative = false;
+                if (execCtx != null)
+                {
+                    try
+                    {
+                        usedNative = _engine.EnsureNativeScope().TryCheckHouZhao(execCtx, out res);
+                    }
+                    catch (Exception)
+                    {
+                        usedNative = false;
+                    }
+                }
+                if (!usedNative)
+                {
+                    BattleCardInfo info = ResolveCurrentCardInfo();
+                    if (info != null && info.hasUsed)
+                    {
+                        res = true;
+                    }
+                    else if (CharHasBuff(_src, BuffType.XianFaZhiRen))
+                    {
+                        res = true;
+                    }
+                    else if (CharHasBuff(_src, BuffType.XiaCiHouZhaoZhiJieChuFa))
+                    {
+                        _src.ModifyBuffValue(BuffType.XiaCiHouZhaoZhiJieChuFa, -1);
+                        res = true;
+                    }
+                }
+
+                _localHouZhaoEvaluated = true;
+                _localHouZhaoResult = res;
+                if (_frame != null)
+                {
+                    _frame.HouZhaoEvaluated = true;
+                    _frame.HouZhaoResult = res;
+                }
+                return res;
             }
 
             public bool IsXingWei()
@@ -636,6 +678,18 @@ namespace ArenaCardDiy.Game
                 BattleCharacter c = Pick(enemy);
                 if (c == null || amount <= 0) return;
                 DamageInfo info = DamageInfo.Create(_src, DamageType.Damage, amount, false, true, 0, "FX_DefaultdHit");
+                object execCtx = _execContext ?? (_frame != null ? _frame.ExecContext : null);
+                try
+                {
+                    if (_engine.EnsureNativeScope().ApplyDamage(_src, c, info, execCtx))
+                    {
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (_engine._ctx != null) _engine._ctx.Log.Warn("ApplyDamage 调用失败，回退 OnHit：" + ex.Message);
+                }
                 c.OnHit(info);
             }
 
@@ -1022,7 +1076,14 @@ namespace ArenaCardDiy.Game
         readonly List<ActiveAttackEnchant> _activeAttackEnchants = new List<ActiveAttackEnchant>();
         readonly List<ActiveStatAlias> _activeStatAliases = new List<ActiveStatAlias>();
         readonly List<ActiveCostSub> _activeCostSubs = new List<ActiveCostSub>();
-        readonly List<ActiveDamageReduce> _activeDamageReduces = new List<ActiveDamageReduce>();
+        readonly DamageReduceTracker _damageReduces = new DamageReduceTracker();
+        SecondaryAttackScope _nativeScope;
+
+        internal SecondaryAttackScope EnsureNativeScope()
+        {
+            if (_nativeScope == null) _nativeScope = new SecondaryAttackScope();
+            return _nativeScope;
+        }
         readonly int[] _defBeforeStack = new int[16];
         int _defBeforeDepth;
         readonly int[] _buffBeforeStack = new int[16];
@@ -1336,7 +1397,7 @@ namespace ArenaCardDiy.Game
 
             _ctx.Hooks.TryPrefix("BattleCharacter", "CalculateAttack", 3, OnCalculateAttackPrefix);
             _ctx.Hooks.TryPostfix("BattleCharacter", "CalculateAttack", 3, OnCalculateAttackPostfix);
-            _ctx.Hooks.TryPrefix("DamageInfo", "Create", 7, OnDamageInfoCreatePrefix);
+            _ctx.Hooks.TryPrefix("BattleCharacter", "ApplyDamage", 3, OnApplyDamagePrefix);
 
             // 持续属性/Buff 修改器与效果替换器；ModifyDef 同时承接纯状态/Buff 牌原生施法动画的 OnCast 哨兵
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyTiPo", 1, OnModifyTiPoPrefix);
@@ -1375,7 +1436,7 @@ namespace ArenaCardDiy.Game
             _activeAttackEnchants.Clear();
             _activeStatAliases.Clear();
             _activeCostSubs.Clear();
-            _activeDamageReduces.Clear();
+            _damageReduces.Clear();
             _defBeforeDepth = 0;
             _buffBeforeDepth = 0;
             _animaBeforeDepth = 0;

@@ -322,7 +322,7 @@ namespace ArenaCardDiy.Game
                     {
                         int baseId = PlayableCard.ExtractBaseId(cfg.id);
                         CardItem ci = ctxItem ?? action.cardItem;
-                        var adapter = new BattleEffectAdapter(this, src, dst, action, ci, null, ctxInfo, baseId);
+                        var adapter = new BattleEffectAdapter(this, src, dst, action, ci, null, ctxInfo, h.Args[0], baseId);
                         for (int i = 0; i < plan.CostWaives.Count; i++)
                         {
                             CostWaiveRule rule = plan.CostWaives[i];

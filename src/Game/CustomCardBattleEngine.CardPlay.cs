@@ -197,6 +197,7 @@ namespace ArenaCardDiy.Game
             IncrementTurnPlayCount(src);
             var frame = new ActiveCardFrame();
             frame.Action = action;
+            frame.ExecContext = h.Args[0];
             frame.CardInfo = ctxInfo;
             frame.Src = src;
             frame.Dst = dst;

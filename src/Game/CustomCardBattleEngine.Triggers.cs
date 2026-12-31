@@ -105,7 +105,7 @@ namespace ArenaCardDiy.Game
             }
         }
 
-        // ── 下一次攻击附带效果 + 虚弱/破绽倍率增减（CalculateAttack & DamageInfo.Create） ─
+        // ── 下一次攻击附带效果 + 虚弱/破绽倍率增减（CalculateAttack） + 减伤次数盾（ApplyDamage） ─
 
         bool OnCalculateAttackPrefix(HookContext h)
         {
@@ -117,44 +117,65 @@ namespace ArenaCardDiy.Game
             if (dst == null) dst = ResolveOpponent(src);
             TrackBattleChar(dst);
 
+            object execObj = (h.Args != null && h.Args.Length >= 1) ? h.Args[0] : null;
+            ResolvedBattleOp secondary = _nativeScope != null ? _nativeScope.For(execObj) : null;
+            bool isSelfAttack = secondary != null && !secondary.TargetEnemy;
+
             var frame = new CalcAttackFrame();
+            frame.Execution = execObj;
             frame.Src = src;
             frame.Dst = dst;
 
+            if (_activePotencies.Count > 0 && dst != null)
+            {
+                long weakness = GetPotencyDeltaPct(src, EffectCatalog.PotencyXuRuo);
+                long exposure = GetPotencyDeltaPct(dst, EffectCatalog.PotencyPoZhan);
+                if (weakness != 0 || exposure != 0)
+                {
+                    SecondaryAttackScope scope = EnsureNativeScope();
+                    frame.Potency = new AttackPotency(scope.GetBuffManager(src), scope.GetBuffManager(dst), weakness, exposure);
+                }
+            }
+
             ActiveCardFrame topCard = _cardStack.Count > 0 ? _cardStack[_cardStack.Count - 1] : null;
             bool isTopOwner = topCard != null && topCard.Src == src;
-            if (isTopOwner)
+            if (!isSelfAttack)
             {
-                topCard.AttackHitCount++;
-                topCard.DidAttack = true;
-            }
-            IncrementTurnAttackCount(src);
-
-            // 被攻击前抢先触发器（如金灵·听风：自身下1次被攻击时，先发动1次攻；若击杀攻击者则中止本次受击）
-            if (dst != null && _activeTriggers.Count > 0)
-            {
-                FireTriggers(dst, EffectCatalog.TrigBeforeAttacked, false, _playSeq, null, null, false);
-                if (IsCharacterDead(src))
+                if (isTopOwner)
                 {
-                    frame.Skipped = true;
-                    _calcAttackStack.Add(frame);
-                    h.Skip(null);
-                    return false;
+                    topCard.AttackHitCount++;
+                    topCard.DidAttack = true;
+                }
+                IncrementTurnAttackCount(src);
+
+                // 被攻击前抢先触发器（如金灵·听风：自身下1次被攻击时，先发动1次攻；若击杀攻击者则中止本次受击）
+                if (dst != null && _activeTriggers.Count > 0)
+                {
+                    FireTriggers(dst, EffectCatalog.TrigBeforeAttacked, false, _playSeq, null, null, false);
+                    if (IsCharacterDead(src))
+                    {
+                        frame.Skipped = true;
+                        _calcAttackStack.Add(frame);
+                        h.Skip(null);
+                        return false;
+                    }
                 }
             }
 
             CardConfig topCfg = (isTopOwner && topCard.Action != null) ? topCard.Action.cardConfig : null;
             bool isTopLianBeng = IsCardLianBengPassThrough(topCfg);
 
-            // 匹配并消费「下一次攻击附带」附魔（2026-12-31 新签名：CalculateAttack(CardExecutionContext, BattleCharacter, int) -> Args[2] 为伤害）
-            if (_activeAttackEnchants.Count > 0 && h.Args != null && h.Args.Length >= 3 && (h.Args[2] is int))
+            // 匹配并消费「下一次攻击附带」附魔，同时合并次级/追击攻击的 IgnoreDef / QiShiMult / JianYiMult
+            if ((_activeAttackEnchants.Count > 0 || secondary != null) && h.Args != null && h.Args.Length >= 3 && (h.Args[2] is int))
             {
-                int bonusDmg = 0;
-                bool needIgnoreDef = false;
-                int maxQiShi = 1;
-                int maxJianYi = 1;
+                long bonusDmg = 0;
+                bool needIgnoreDef = secondary != null && secondary.IgnoreDef;
+                int maxQiShi = (secondary != null && secondary.QiShiMult > 1) ? secondary.QiShiMult : 1;
+                int maxJianYi = (secondary != null && secondary.JianYiMult > 1) ? secondary.JianYiMult : 1;
 
-                for (int i = _activeAttackEnchants.Count - 1; i >= 0; i--)
+                // 追加自伤不能消耗留给敌人的「下一次攻击」附魔
+                int lastIdx = isSelfAttack ? -1 : (_activeAttackEnchants.Count - 1);
+                for (int i = lastIdx; i >= 0; i--)
                 {
                     ActiveAttackEnchant enc = _activeAttackEnchants[i];
                     if (enc.Owner != src) continue;
@@ -203,12 +224,12 @@ namespace ArenaCardDiy.Game
                 if (maxJianYi > 1)
                 {
                     int curJy = CharGetBuffValue(src, BuffType.JianYi);
-                    if (curJy > 0) bonusDmg += curJy * (maxJianYi - 1);
+                    if (curJy > 0) bonusDmg += (long)curJy * (maxJianYi - 1);
                 }
                 if (bonusDmg != 0)
                 {
                     int curSrcAtk = (int)h.Args[2];
-                    long nextAtk = (long)curSrcAtk + (long)bonusDmg;
+                    long nextAtk = (long)curSrcAtk + bonusDmg;
                     if (nextAtk < 1) nextAtk = 1;
                     if (nextAtk > int.MaxValue) nextAtk = int.MaxValue;
                     h.Args[2] = (int)nextAtk;
@@ -238,15 +259,7 @@ namespace ArenaCardDiy.Game
             _calcAttackStack.RemoveAt(_calcAttackStack.Count - 1);
             if (frame.Skipped) return;
 
-            if (frame.RestoreIgnoreDef && frame.Src != null)
-            {
-                int cur = CharGetBuffValue(frame.Src, BuffType.WuShiFangYu);
-                if (cur > frame.SavedIgnoreDef) CharSetBuffValue(frame.Src, BuffType.WuShiFangYu, frame.SavedIgnoreDef);
-            }
-            if (frame.RestoreQiShiMult && frame.Src != null)
-            {
-                CharSetBuffValue(frame.Src, BuffType.QiShiBeiLv, frame.SavedQiShiMult);
-            }
+            RestoreAttackState(frame);
 
             if (frame.PendingOnHit != null && frame.Src != null && frame.Dst != null
                 && !IsCharacterDead(frame.Src) && !IsCharacterDead(frame.Dst)
@@ -275,102 +288,55 @@ namespace ArenaCardDiy.Game
             }
         }
 
-        bool OnDamageInfoCreatePrefix(HookContext h)
+        static void RestoreAttackState(CalcAttackFrame frame)
         {
-            if ((_activePotencies.Count == 0 && _activeDamageReduces.Count == 0) || !ArenaDetector.IsInArena()) return true;
-            if (h.Args == null || h.Args.Length < 3 || !(h.Args[2] is int)) return true;
-
-            int dmgTypeInt = -1;
-            if (h.Args[1] is DamageType) dmgTypeInt = (int)(DamageType)h.Args[1];
-            else if (h.Args[1] is int) dmgTypeInt = (int)h.Args[1];
-
-            int origDmg = (int)h.Args[2];
-            if (origDmg <= 0) return true;
-
-            BattleCharacter attacker = null;
-            BattleCharacter defender = null;
-            if (_calcAttackStack.Count > 0 && dmgTypeInt == (int)DamageType.Attack)
+            if (frame == null) return;
+            if (frame.RestoreIgnoreDef && frame.Src != null)
             {
-                CalcAttackFrame top = _calcAttackStack[_calcAttackStack.Count - 1];
-                attacker = top.Src;
-                defender = top.Dst;
+                int cur = CharGetBuffValue(frame.Src, BuffType.WuShiFangYu);
+                if (cur > frame.SavedIgnoreDef) CharSetBuffValue(frame.Src, BuffType.WuShiFangYu, frame.SavedIgnoreDef);
             }
-            else
+            if (frame.RestoreQiShiMult && frame.Src != null)
             {
-                attacker = h.Args[0] as BattleCharacter;
-                defender = ResolveOpponent(attacker);
+                CharSetBuffValue(frame.Src, BuffType.QiShiBeiLv, frame.SavedQiShiMult);
             }
+        }
 
-            // 1. 虚弱 / 破绽倍率增减（仅原生攻击路径；次级攻击已在 ExecuteSecondaryAttack 中结算，避免重复缩放）
-            if (_calcAttackStack.Count > 0 && dmgTypeInt == (int)DamageType.Attack && _activePotencies.Count > 0 && attacker != null && defender != null)
+        void UnwindAttackFrames(int depth)
+        {
+            while (_calcAttackStack.Count > depth)
             {
-                bool hasXuRuo = CharHasBuff(attacker, BuffType.XuRuo) && !CharHasBuff(attacker, BuffType.WuShiXuRuo);
-                bool hasPoZhan = CharHasBuff(defender, BuffType.PoZhan);
-                if (hasXuRuo || hasPoZhan)
-                {
-                    int xuruoDelta = hasXuRuo ? GetPotencyDeltaPct(attacker, EffectCatalog.PotencyXuRuo) : 0;
-                    int pozhanDelta = hasPoZhan ? GetPotencyDeltaPct(defender, EffectCatalog.PotencyPoZhan) : 0;
-                    if (xuruoDelta != 0 || pozhanDelta != 0)
-                    {
-                        double baseMult = 1.0;
-                        if (hasPoZhan)
-                        {
-                            double pz = CharHasBuff(defender, BuffType.YinFuYuJian)
-                                ? (CharGetBuffValue(defender, BuffType.YinFuYuJian) / 100.0)
-                                : 0.4;
-                            baseMult += pz;
-                        }
-                        if (hasXuRuo)
-                        {
-                            double xr = CharHasBuff(attacker, BuffType.YinFuYuJian)
-                                ? (CharGetBuffValue(attacker, BuffType.YinFuYuJian) / 100.0)
-                                : 0.4;
-                            baseMult -= xr;
-                        }
-                        if (CharHasBuff(defender, BuffType.QianDun)) baseMult -= 0.4;
-
-                        double newMult = baseMult + (pozhanDelta / 100.0) - (xuruoDelta / 100.0);
-                        if (baseMult < 0.05) baseMult = 0.05;
-                        if (newMult < 0.05) newMult = 0.05;
-
-                        double scaled = origDmg * (newMult / baseMult);
-                        int adjusted = (int)Math.Floor(scaled + 1e-6);
-                        if (adjusted < 1) adjusted = 1;
-                        origDmg = adjusted;
-                        h.Args[2] = origDmg;
-                    }
-                }
+                int idx = _calcAttackStack.Count - 1;
+                CalcAttackFrame frame = _calcAttackStack[idx];
+                _calcAttackStack.RemoveAt(idx);
+                RestoreAttackState(frame);
             }
+        }
 
-            // 2. 减伤次数盾（下 N 次受到的攻击或伤害减 X，最低为 1；覆盖 Attack / Damage / ReflectDamage）
-            if (_activeDamageReduces.Count > 0 && defender != null
-                && (dmgTypeInt == (int)DamageType.Attack || dmgTypeInt == (int)DamageType.Damage || dmgTypeInt == (int)DamageType.ReflectDamage))
+        bool OnApplyDamagePrefix(HookContext h)
+        {
+            if (_damageReduces.Count == 0 || !ArenaDetector.IsInArena()) return true;
+            if (h.Args == null || h.Args.Length < 2 || h.Args[1] == null) return true;
+
+            BattleCharacter defender = h.Args[0] as BattleCharacter;
+            if (defender == null) return true;
+
+            DamageInfo info;
+            try { info = (DamageInfo)h.Args[1]; }
+            catch (Exception) { return true; }
+
+            if (info.damage <= 0) return true;
+            if (info.type != DamageType.Attack && info.type != DamageType.Damage && info.type != DamageType.ReflectDamage)
+                return true;
+
+            bool consumed;
+            int reduced = _damageReduces.Apply(defender, info.damage, out consumed);
+            if (consumed)
             {
-                int totalReduce = 0;
-                bool hudChanged = false;
-                for (int i = _activeDamageReduces.Count - 1; i >= 0; i--)
-                {
-                    ActiveDamageReduce dr = _activeDamageReduces[i];
-                    if (dr.Owner != defender) continue;
-                    if (dr.RemainingCharges <= 0)
-                    {
-                        _activeDamageReduces.RemoveAt(i);
-                        continue;
-                    }
-                    totalReduce += dr.ReduceAmount;
-                    dr.RemainingCharges--;
-                    if (dr.RemainingCharges <= 0) _activeDamageReduces.RemoveAt(i);
-                    hudChanged = true;
-                }
-                if (totalReduce > 0)
-                {
-                    int nextDmg = origDmg - totalReduce;
-                    if (nextDmg < 1) nextDmg = 1;
-                    h.Args[2] = nextDmg;
-                }
-                if (hudChanged) RefreshStatusHud(defender);
+                info.damage = reduced;
+                h.Args[1] = info;
+                RefreshStatusHud(defender);
             }
-
             return true;
         }
 
@@ -501,13 +467,21 @@ namespace ArenaCardDiy.Game
             }
         }
 
+        AttackPotency CurrentPotency()
+        {
+            int n = _calcAttackStack.Count;
+            return n == 0 ? null : _calcAttackStack[n - 1].Potency;
+        }
+
         void OnHasBuffPostfix(HookContext h)
         {
             if (!ArenaDetector.IsInArena()) return;
             object mgr = h.Instance;
-            if (mgr == null) return;
-            if (_awaitingPostDefTurnStart.Count > 0
-                && h.Args != null && h.Args.Length >= 1 && ReadBuffIdArg(h.Args[0]) == 209)
+            if (mgr == null || h.Args == null || h.Args.Length < 1) return;
+            int buffId = ReadBuffIdArg(h.Args[0]);
+            if (buffId <= 0) return;
+
+            if (_awaitingPostDefTurnStart.Count > 0 && buffId == 209)
             {
                 BattleCharacter postOwner = ResolveOwnerByBuffManager(mgr);
                 if (postOwner != null && ConsumeAwaitingPostDefTurnStart(postOwner) && _activeTriggers.Count > 0)
@@ -515,27 +489,64 @@ namespace ArenaCardDiy.Game
                     FireTriggers(postOwner, EffectCatalog.TrigTurnStartAfterDef, false, _playSeq, null, null, false);
                 }
             }
-            if (_activeStatAliases.Count == 0 || _inAliasRead) return;
-            if (h.Result is bool && (bool)h.Result) return;
-            BattleCharacter owner = ResolveOwnerByBuffManager(mgr);
-            if (owner == null || h.Args == null || h.Args.Length < 1) return;
-            int buffId = ReadBuffIdArg(h.Args[0]);
-            if (buffId <= 0) return;
-            if (GetStatAliasBonus(owner, buffId) > 0) h.Result = true;
+
+            if (_inAliasRead) return;
+            AttackPotency potency = CurrentPotency();
+            if (_activeStatAliases.Count == 0 && potency == null) return;
+            if (!(h.Result is bool)) return;
+
+            bool present = (bool)h.Result;
+            if (!present && _activeStatAliases.Count > 0)
+            {
+                BattleCharacter owner = ResolveOwnerByBuffManager(mgr);
+                if (owner != null && GetStatAliasBonus(owner, buffId) > 0) present = true;
+            }
+            if (potency != null)
+            {
+                if (buffId == (int)BuffType.PoZhan || buffId == (int)BuffType.XuRuo)
+                {
+                    potency.Observe(mgr, buffId == (int)BuffType.XuRuo, present);
+                }
+                else if (present && (buffId == (int)BuffType.WuShiXuRuo || buffId == (int)BuffType.XuanXinZhanPo))
+                {
+                    potency.Observe(mgr, true, false);
+                }
+                else if (buffId == (int)BuffType.YinFuYuJian)
+                {
+                    present = potency.HasRate(mgr, present);
+                }
+            }
+            if (present != (bool)h.Result) h.Result = present;
         }
 
         void OnGetBuffValuePostfix(HookContext h)
         {
-            if (_activeStatAliases.Count == 0 || _inAliasRead || !ArenaDetector.IsInArena()) return;
-            BattleCharacter owner = ResolveOwnerByBuffManager(h.Instance);
-            if (owner == null || h.Args == null || h.Args.Length < 1) return;
+            if (_inAliasRead || !ArenaDetector.IsInArena()) return;
+            AttackPotency potency = CurrentPotency();
+            if (_activeStatAliases.Count == 0 && potency == null) return;
+            if (h.Instance == null || h.Args == null || h.Args.Length < 1 || !(h.Result is int)) return;
             int buffId = ReadBuffIdArg(h.Args[0]);
             if (buffId <= 0) return;
-            int bonus = GetStatAliasBonus(owner, buffId);
-            if (bonus <= 0) return;
-            int baseVal = (h.Result is int) ? (int)h.Result : 0;
-            long sum = (long)baseVal + (long)bonus;
-            h.Result = sum > int.MaxValue ? int.MaxValue : (int)sum;
+
+            int val = (int)h.Result;
+            if (_activeStatAliases.Count > 0)
+            {
+                BattleCharacter owner = ResolveOwnerByBuffManager(h.Instance);
+                if (owner != null)
+                {
+                    int bonus = GetStatAliasBonus(owner, buffId);
+                    if (bonus > 0)
+                    {
+                        long sum = (long)val + (long)bonus;
+                        val = sum > int.MaxValue ? int.MaxValue : (int)sum;
+                    }
+                }
+            }
+            if (potency != null && buffId == (int)BuffType.YinFuYuJian)
+            {
+                val = potency.ReadRate(h.Instance, val);
+            }
+            if (val != (int)h.Result) h.Result = val;
         }
 
         static int ReadBuffIdArg(object arg)
@@ -786,22 +797,7 @@ namespace ArenaCardDiy.Game
         void RegisterDamageReduce(BattleCharacter owner, int charges, int reduceAmount, int durationTurns)
         {
             if (owner == null || charges <= 0 || reduceAmount <= 0) return;
-            for (int i = 0; i < _activeDamageReduces.Count; i++)
-            {
-                ActiveDamageReduce ex = _activeDamageReduces[i];
-                if (ex.Owner == owner && ex.ReduceAmount == reduceAmount && ex.RemainingTurns == durationTurns)
-                {
-                    ex.RemainingCharges += charges;
-                    RefreshStatusHud(owner);
-                    return;
-                }
-            }
-            var dr = new ActiveDamageReduce();
-            dr.Owner = owner;
-            dr.RemainingCharges = charges;
-            dr.ReduceAmount = reduceAmount;
-            dr.RemainingTurns = durationTurns < 0 ? 0 : durationTurns;
-            _activeDamageReduces.Add(dr);
+            _damageReduces.Add(owner, charges, reduceAmount, durationTurns);
             RefreshStatusHud(owner);
         }
 
@@ -884,14 +880,7 @@ namespace ArenaCardDiy.Game
                 if (s.RemainingTurns <= 0) _activeCostSubs.RemoveAt(i);
                 changed = true;
             }
-            for (int i = _activeDamageReduces.Count - 1; i >= 0; i--)
-            {
-                ActiveDamageReduce dr = _activeDamageReduces[i];
-                if (dr.Owner != owner || dr.RemainingTurns <= 0) continue;
-                dr.RemainingTurns--;
-                if (dr.RemainingTurns <= 0) _activeDamageReduces.RemoveAt(i);
-                changed = true;
-            }
+            if (_damageReduces.TickTurn(owner)) changed = true;
             if (changed) RefreshStatusHud(owner);
         }
 
@@ -1080,12 +1069,7 @@ namespace ArenaCardDiy.Game
                 string amt = ae.BonusExpr != null ? "动态攻" : ("+" + N(ae.BonusDamage));
                 lines.Add("下" + N(ae.RemainingCharges) + "次" + tag + "攻" + amt);
             }
-            for (int i = 0; i < _activeDamageReduces.Count; i++)
-            {
-                ActiveDamageReduce dr = _activeDamageReduces[i];
-                if (dr.Owner != owner || dr.RemainingCharges <= 0) continue;
-                lines.Add("下" + N(dr.RemainingCharges) + "次受伤-" + N(dr.ReduceAmount));
-            }
+            _damageReduces.AppendHudLines(owner, lines);
             _statusHud.UpdateSide(isRight, lines);
         }
 

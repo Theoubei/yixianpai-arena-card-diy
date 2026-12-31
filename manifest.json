@@ -1,9 +1,9 @@
 {
   "id": "com.cuanbei.arenacarddiy",
   "name": "练习场自定义卡牌",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "author": "Cuanbei",
-  "description": "在练习场（com.yx.arena）与卡牌 DIY 编辑器（com.cuanbei.carddiy >= 0.5.1）前置下，适配 2026-12-31 游戏更新（BattleBuffManager / CardExecutionContext / BattleCardInfo / 招式强化词缀防串扰），高自由度编排 1/2/3 级实战卡牌。",
+  "description": "在练习场（com.yx.arena）与卡牌 DIY 编辑器（com.cuanbei.carddiy >= 0.5.1）前置下，适配 2026-12-31 游戏更新（BattleBuffManager / CardExecutionContext / BattleCardInfo / 招式强化词缀防串扰），修复减伤次数盾、虚弱/破绽自定义倍率、追击与普通伤害扣防、后招原生判定、本地自动存档隔离防回滚与粽子状态映射。",
   "sdkVersion": ">=1.0.0 <2.0.0",
   "sandboxOnly": true,
   "dependencies": [
@@ -29,7 +29,7 @@
       "BattleCharacter.OnTurnEnded",
       "BattleCharacter.AfterHpModifyEffect",
       "BattleCharacter.CalculateAttack",
-      "DamageInfo.Create",
+      "BattleCharacter.ApplyDamage",
       "BattleCharacter.ModifyTiPo",
       "BattleCharacter.ModifyBuffValue",
       "BattleCharacter.ModifyDef",
