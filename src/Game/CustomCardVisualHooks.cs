@@ -81,7 +81,31 @@ namespace ArenaCardDiy.Game
         static FieldInfo s_fiLeftFace;
         static FieldInfo s_fiRightFace;
         static FieldInfo s_fiCtsIcon;
+        static FieldInfo s_fiCardContext;
+        static FieldInfo s_fiCtxZhaoShiId;
         static bool s_fieldsProbed;
+
+        static void ClearZhaoShiEnhancement(CardItem item)
+        {
+            if (item == null || s_fiCardContext == null) return;
+            try
+            {
+                object ctxBox = s_fiCardContext.GetValue(item);
+                if (ctxBox == null) return;
+                if (s_fiCtxZhaoShiId == null)
+                {
+                    s_fiCtxZhaoShiId = ctxBox.GetType().GetField("zhaoShiEnhancementId", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                }
+                if (s_fiCtxZhaoShiId == null) return;
+                object cur = s_fiCtxZhaoShiId.GetValue(ctxBox);
+                if (cur is int && (int)cur != 0)
+                {
+                    s_fiCtxZhaoShiId.SetValue(ctxBox, 0);
+                    s_fiCardContext.SetValue(item, ctxBox);
+                }
+            }
+            catch (Exception) { }
+        }
 
         public CustomCardVisualHooks(ModContext ctx, CustomCardRegistry registry, CardDiyBridge cardDiy)
         {
@@ -168,6 +192,7 @@ namespace ArenaCardDiy.Game
             if (card == null) return;
 
             EnsureFieldsProbed();
+            ClearZhaoShiEnhancement(item);
             TextMeshProUGUI descLabel = ReadObjectField(s_fiDescLabel, item) as TextMeshProUGUI;
             if (descLabel != null)
             {
@@ -190,6 +215,9 @@ namespace ArenaCardDiy.Game
 
             PlayableCard card = _registry.FindByRuntimeCardId(cardId);
             if (card == null) return;
+
+            // 防止对象池复用原版带「招式强化词缀」的 CardItem 时把词缀残留到自定义牌上
+            ClearZhaoShiEnhancement(item);
 
             int star = PlayableCard.ExtractStar(cardId);
             DiyCard v = card.Visual;
@@ -509,6 +537,7 @@ namespace ArenaCardDiy.Game
                 s_fiLeftFace = t.GetField("m_LeftCardFace", flags);
                 s_fiRightFace = t.GetField("m_RightCardFace", flags);
                 s_fiCtsIcon = t.GetField("m_CtsIcon", flags);
+                s_fiCardContext = t.GetField("m_CardContext", flags);
             }
             catch (Exception) { }
         }

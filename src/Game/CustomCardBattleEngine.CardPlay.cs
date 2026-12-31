@@ -12,16 +12,62 @@ namespace ArenaCardDiy.Game
     {
         sealed partial class BattleEffectAdapter
         {
-            public void SkipNextCard(bool enemy, int count)
+            public int SkipNextCard(bool enemy, int count)
             {
                 BattleCharacter c = Pick(enemy);
-                if (c == null || count <= 0) return;
+                if (c == null || count <= 0) return 0;
                 int steps = count > 8 ? 8 : count;
+                int lastStar = 0;
+                string lastName = "";
+
+                if (!enemy && _frame != null)
+                {
+                    // 自身出牌期间，当前牌已被 BattleExecuter 弹出，延后到 PushCard 后再跳过，保持牌序不被调换
+                    CardItem nextItem = PeekNextActiveCard(c);
+                    if (nextItem != null && nextItem.cardConfig != null)
+                    {
+                        lastStar = nextItem.cardConfig.rarity + 1;
+                        if (lastStar < 1) lastStar = 1;
+                        if (lastStar > 3) lastStar = 3;
+                        lastName = nextItem.cardConfig.name ?? "";
+                    }
+                    _localSkippedCardName = lastName;
+                    _frame.LastSkippedCardName = lastName;
+                    _engine._pendingSkipSelfOwner = c;
+                    _engine._pendingSkipSelfCount += steps;
+                    return lastStar;
+                }
+
                 for (int i = 0; i < steps; i++)
                 {
                     CardItem skipped = c.ShiftCard();
-                    if (skipped != null) c.PushCard(skipped);
+                    if (skipped != null)
+                    {
+                        if (skipped.cardConfig != null)
+                        {
+                            lastStar = skipped.cardConfig.rarity + 1;
+                            if (lastStar < 1) lastStar = 1;
+                            if (lastStar > 3) lastStar = 3;
+                            lastName = skipped.cardConfig.name ?? "";
+                        }
+                        c.PushCard(skipped);
+                    }
                 }
+                _localSkippedCardName = lastName;
+                if (_frame != null) _frame.LastSkippedCardName = lastName;
+                return lastStar;
+            }
+
+            static CardItem PeekNextActiveCard(BattleCharacter c)
+            {
+                if (c == null) return null;
+                try
+                {
+                    CardItem head = c.GetCurrentCardInDeck();
+                    if (head != null && !IsDeckItemSkipped(c, head)) return head;
+                }
+                catch (Exception) { }
+                return null;
             }
 
             public void JumpToSlot(bool enemy, string mode, int slotOrCount, string filterName)
@@ -54,7 +100,7 @@ namespace ArenaCardDiy.Game
                     {
                         CardItem head = c.GetCurrentCardInDeck();
                         if (head == null) break;
-                        if (!head.skip && head.cardConfig != null && MatchesCardFilter(c, head.cardConfig, head, filterName))
+                        if (!IsDeckItemSkipped(c, head) && head.cardConfig != null && MatchesCardFilter(c, head.cardConfig, head, filterName))
                             break;
                         CardItem moved = c.ShiftCard();
                         if (moved != null) c.PushCard(moved);
@@ -62,9 +108,9 @@ namespace ArenaCardDiy.Game
                     return;
                 }
 
-                // JumpToSlot：跳至第 N 张牌（1-based -> 0-based gridNumber）
+                // JumpToSlot：跳至第 N 张牌（1-based -> 0-based gridPos）
                 int targetGrid = (slotOrCount < 1 ? 1 : (slotOrCount > 8 ? 8 : slotOrCount)) - 1;
-                if (!enemy && _cardItem != null && _cardItem.gridNumber == targetGrid)
+                if (!enemy && ResolveCurrentGridPos() == targetGrid)
                 {
                     _engine._pendingJumpToSelf = c;
                     return;
@@ -73,7 +119,7 @@ namespace ArenaCardDiy.Game
                 for (int step = 0; step < 8; step++)
                 {
                     CardItem head = c.GetCurrentCardInDeck();
-                    if (head == null || head.gridNumber == targetGrid) break;
+                    if (head == null || ResolveGridPos(c, head, null) == targetGrid) break;
                     c.RightMoveCardItems(1, false);
                 }
             }
@@ -95,6 +141,8 @@ namespace ArenaCardDiy.Game
                 if (deck == null || deck.Count < 2) return;
 
                 int n = deck.Count;
+                int curPos = !enemy ? ResolveCurrentGridPos() : 0;
+                if (curPos < 0) curPos = 0;
                 int a;
                 int b;
                 if (mode == EffectCatalog.SwapCustom)
@@ -109,20 +157,18 @@ namespace ArenaCardDiy.Game
                 }
                 else if (mode == EffectCatalog.SwapPrev)
                 {
-                    int cur = (_cardItem != null && _cardItem.gridNumber >= 0 && !enemy) ? _cardItem.gridNumber : 0;
-                    a = cur;
-                    b = (cur - 1 + n) % n;
+                    a = curPos;
+                    b = (curPos - 1 + n) % n;
                 }
                 else
                 {
-                    int cur = (_cardItem != null && _cardItem.gridNumber >= 0 && !enemy) ? _cardItem.gridNumber : 0;
-                    a = cur;
-                    b = (cur + 1) % n;
+                    a = curPos;
+                    b = (curPos + 1) % n;
                 }
 
                 if (a >= 0 && a < n && b >= 0 && b < n && a != b)
                 {
-                    c.SwapGridCardIds(a, b);
+                    SwapDeckGridCards(c, a, b);
                 }
             }
         }
@@ -133,22 +179,35 @@ namespace ArenaCardDiy.Game
         {
             if (!ArenaDetector.IsInArena()) return true;
             CardActionBase action = h.Instance as CardActionBase;
-            if (action == null || h.Args == null || h.Args.Length < 2) return true;
+            if (action == null || h.Args == null || h.Args.Length < 1) return true;
+            BattleCharacter src;
+            BattleCharacter dst;
+            CardItem ctxItem;
+            BattleCardInfo ctxInfo;
+            if (!TryReadExecutionContext(h.Args[0], out src, out dst, out ctxItem, out ctxInfo)) return true;
 
             // CheckCardCost 已在此前完成，立即还原可能免除过的 hpCost
             RestorePendingWaiveForAction(action);
 
-            BattleCharacter src = h.Args[0] as BattleCharacter;
-            BattleCharacter dst = h.Args[1] as BattleCharacter;
             if (src == null || dst == null) return true;
+            TrackBattleChar(src);
+            TrackBattleChar(dst);
 
             _playSeq++;
+            IncrementTurnPlayCount(src);
             var frame = new ActiveCardFrame();
             frame.Action = action;
+            frame.CardInfo = ctxInfo;
             frame.Src = src;
             frame.Dst = dst;
-            frame.CardItem = action.cardItem;
+            frame.CardItem = ctxItem ?? action.cardItem;
+            frame.GridPos = ResolveGridPos(src, frame.CardItem, frame.CardInfo);
             frame.PlaySeq = _playSeq;
+            if (_lastDepletedAnimaOwner == src)
+            {
+                frame.DepletedAnima = true;
+                _lastDepletedAnimaOwner = null;
+            }
 
             CardConfig cfg = action.cardConfig;
             if (cfg != null)
@@ -163,9 +222,12 @@ namespace ArenaCardDiy.Game
             // 触发「使用指定/任意牌时（出牌前）」持续/被动触发器（如「使用猫牌时，加10身法」）
             if (_activeTriggers.Count > 0 && cfg != null)
             {
-                FireTriggers(frame.Src, EffectCatalog.TrigBeforeCard, true, frame.PlaySeq, cfg, frame.CardItem);
-                FireTriggers(frame.Dst, EffectCatalog.TrigEnemyBeforeCard, false, frame.PlaySeq, cfg, frame.CardItem);
+                FireTriggers(frame.Src, EffectCatalog.TrigBeforeCard, true, frame.PlaySeq, cfg, frame.CardItem, frame.DepletedAnima);
+                FireTriggers(frame.Dst, EffectCatalog.TrigEnemyBeforeCard, false, frame.PlaySeq, cfg, frame.CardItem, frame.DepletedAnima);
             }
+
+            // 结算匹配本张牌的「出牌前附魔」（如崩拳·绕桩/崩拳·换步：先加气势/加攻，再进主攻！）
+            FireMatchingEnchants(frame, true);
 
             // 检查是否有「出牌效果替换」持续规则匹配当前出牌
             List<EffectStep> overrideOnPlay = null;
@@ -306,7 +368,7 @@ namespace ArenaCardDiy.Game
 
                         if (op.JianYiMult > 1)
                         {
-                            int curJianYi = frame.Src.GetBuffValue(BuffType.JianYi);
+                            int curJianYi = CharGetBuffValue(frame.Src, BuffType.JianYi);
                             if (curJianYi > 0)
                             {
                                 long extra = (long)curJianYi * (long)(op.JianYiMult - 1);
@@ -317,16 +379,16 @@ namespace ArenaCardDiy.Game
 
                         if (op.QiShiMult > 1)
                         {
-                            frame.Src.SetBuffValue(BuffType.QiShiBeiLv, op.QiShiMult);
+                            CharSetBuffValue(frame.Src, BuffType.QiShiBeiLv, op.QiShiMult);
                         }
 
                         if (op.IgnoreDef)
                         {
-                            frame.SavedIgnoreDefStacks = frame.Src.GetBuffValue(BuffType.WuShiFangYu);
+                            frame.SavedIgnoreDefStacks = CharGetBuffValue(frame.Src, BuffType.WuShiFangYu);
                             frame.PendingRestoreIgnoreDef = true;
                             if (frame.SavedIgnoreDefStacks < hits)
                             {
-                                frame.Src.SetBuffValue(BuffType.WuShiFangYu, hits);
+                                CharSetBuffValue(frame.Src, BuffType.WuShiFangYu, hits);
                             }
                         }
 
@@ -417,24 +479,24 @@ namespace ArenaCardDiy.Game
                     EffectEvaluator.ExecuteAllSync(frame.PostCardExtraSteps, extraAdapter, extraAdapter, extraAtk.OnAttack);
                 }
 
-                // 结算匹配本张牌的「下张牌/关键词附魔」（支持崩拳·连顺延给下一张）
-                FireMatchingEnchants(frame);
+                // 结算匹配本张牌的「下张牌/关键词附魔（出牌后）」（支持崩拳·连顺延给下一张）
+                FireMatchingEnchants(frame, false);
 
                 CardConfig playedCfg = frame.Action != null ? frame.Action.cardConfig : null;
 
-                // 记录本场已用过的卡牌（供「每用过1次“狂剑”/关键词牌」动态缩放与公式计数）
+                // 记录本场已用过的卡牌及其是否攻击过（供「每用过1次“狂剑”」「去重灵剑」「未攻击五行/历史」查询）
                 if (frame.Src != null && playedCfg != null)
                 {
-                    RecordPlayedCard(frame.Src, playedCfg);
+                    RecordPlayedCard(frame.Src, playedCfg, frame.DidAttack);
                 }
 
                 // 结算「每次出牌后 / 使用指定牌后」持续触发器（自身与对手）
                 if (_activeTriggers.Count > 0 && frame.Src != null)
                 {
-                    FireTriggers(frame.Src, EffectCatalog.TrigAfterCard, true, frame.PlaySeq, playedCfg, frame.CardItem);
+                    FireTriggers(frame.Src, EffectCatalog.TrigAfterCard, true, frame.PlaySeq, playedCfg, frame.CardItem, frame.DepletedAnima);
                     if (frame.Dst != null)
                     {
-                        FireTriggers(frame.Dst, EffectCatalog.TrigEnemyAfterCard, false, frame.PlaySeq, playedCfg, frame.CardItem);
+                        FireTriggers(frame.Dst, EffectCatalog.TrigEnemyAfterCard, false, frame.PlaySeq, playedCfg, frame.CardItem, frame.DepletedAnima);
                     }
                 }
             }
@@ -464,7 +526,7 @@ namespace ArenaCardDiy.Game
             // 若满足「不消耗此牌/不耗尽」条件，取消原生 OnBeforeExecuted 设置的 skip 与置灰
             if (frame.WaiveCardConsume)
             {
-                frame.CardItem.skip = false;
+                SetDeckCardSkip(frame.Src, frame.CardInfo, frame.CardItem, false);
                 frame.CardItem.SetGray(false);
                 return;
             }
@@ -482,18 +544,42 @@ namespace ArenaCardDiy.Game
 
             if (exhaustUses > 0 && itemPlays >= exhaustUses)
             {
-                frame.CardItem.skip = true;
+                SetDeckCardSkip(frame.Src, frame.CardInfo, frame.CardItem, true);
                 frame.CardItem.SetGray(true);
             }
         }
 
         void OnPushCardPostfix(HookContext h)
         {
-            if (_pendingJumpToSelf == null || !ArenaDetector.IsInArena()) return;
+            if (_inDeferredSkip || !ArenaDetector.IsInArena()) return;
             BattleCharacter owner = h.Instance as BattleCharacter;
-            if (owner == null || owner != _pendingJumpToSelf) return;
-            _pendingJumpToSelf = null;
-            owner.RightMoveCardItems(1, false);
+            if (owner == null) return;
+
+            if (_pendingJumpToSelf != null && owner == _pendingJumpToSelf)
+            {
+                _pendingJumpToSelf = null;
+                owner.RightMoveCardItems(1, false);
+            }
+
+            if (_pendingSkipSelfOwner != null && owner == _pendingSkipSelfOwner && _pendingSkipSelfCount > 0)
+            {
+                int steps = _pendingSkipSelfCount;
+                _pendingSkipSelfOwner = null;
+                _pendingSkipSelfCount = 0;
+                _inDeferredSkip = true;
+                try
+                {
+                    for (int i = 0; i < steps; i++)
+                    {
+                        CardItem skipped = owner.ShiftCard();
+                        if (skipped != null) owner.PushCard(skipped);
+                    }
+                }
+                finally
+                {
+                    _inDeferredSkip = false;
+                }
+            }
         }
 
         // ── 非攻击牌施法哨兵与延迟结算 ───────────────────────────────────
@@ -610,7 +696,7 @@ namespace ArenaCardDiy.Game
 
         // ── 附魔注册、牌名匹配与崩拳·连顺延传导 ───────────────────────────
 
-        void RegisterEnchant(BattleCharacter owner, string filterName, int charges, bool passThroughLianBeng, List<EffectStep> steps, int baseCardId)
+        void RegisterEnchant(BattleCharacter owner, string filterName, int charges, bool passThroughLianBeng, bool beforeCard, List<EffectStep> steps, int baseCardId)
         {
             if (owner == null || charges <= 0 || steps == null || steps.Count == 0) return;
             var enc = new ActiveEnchant();
@@ -618,6 +704,8 @@ namespace ArenaCardDiy.Game
             enc.FilterName = filterName ?? "";
             enc.RemainingCharges = charges;
             enc.PassThroughLianBeng = passThroughLianBeng;
+            enc.BeforeCard = beforeCard;
+            enc.CardsSinceRegistered = 0;
             enc.Steps = steps;
             enc.RegisteredOnPlaySeq = _playSeq;
             enc.BaseCardId = baseCardId;
@@ -625,7 +713,7 @@ namespace ArenaCardDiy.Game
             RefreshStatusHud(owner);
         }
 
-        void RegisterAttackEnchant(BattleCharacter owner, int charges, int bonusDamage, bool ignoreDef, int qiShiMult, int jianYiMult, List<EffectStep> onHitSteps, int baseCardId)
+        void RegisterAttackEnchant(BattleCharacter owner, int charges, int bonusDamage, bool ignoreDef, int qiShiMult, int jianYiMult, string filterName, bool passThroughLianBeng, ValueExpr bonusExpr, List<EffectStep> onHitSteps, int baseCardId)
         {
             if (owner == null || charges <= 0) return;
             var enc = new ActiveAttackEnchant();
@@ -635,6 +723,9 @@ namespace ArenaCardDiy.Game
             enc.IgnoreDef = ignoreDef;
             enc.QiShiMult = qiShiMult < 1 ? 1 : qiShiMult;
             enc.JianYiMult = jianYiMult < 1 ? 1 : jianYiMult;
+            enc.FilterName = filterName ?? "";
+            enc.PassThroughLianBeng = passThroughLianBeng;
+            enc.BonusExpr = bonusExpr;
             enc.OnHitSteps = onHitSteps;
             enc.RegisteredOnPlaySeq = _playSeq;
             enc.BaseCardId = baseCardId;
@@ -672,35 +763,59 @@ namespace ArenaCardDiy.Game
 
         static bool MatchesCardFilter(BattleCharacter owner, CardConfig cfg, CardItem ci, string filterName)
         {
+            return MatchesCardFilter(owner, cfg, ci, filterName, false);
+        }
+
+        static bool MatchesCardFilter(BattleCharacter owner, CardConfig cfg, CardItem ci, string filterName, bool depletedAnima)
+        {
             if (string.IsNullOrEmpty(filterName)) return true;
+            if (filterName == "耗尽灵气" || filterName == "depleted_anima")
+            {
+                return depletedAnima;
+            }
             if (cfg == null) return false;
+            if (filterName == "耗生命" || filterName == "hp_cost")
+            {
+                return cfg.hpCost > 0;
+            }
             string cardName = cfg.name ?? "";
             if (cardName.IndexOf(filterName, StringComparison.Ordinal) >= 0) return true;
 
+            int nativeBase = CardFactory.GetBaseCardId(cfg.id);
+            if (filterName == "普通攻击")
+            {
+                return nativeBase == 0 || nativeBase == 286;
+            }
             if (filterName == "崩拳")
             {
-                int nativeBase = CardFactory.GetBaseCardId(cfg.id);
                 if (nativeBase == 10000080 || nativeBase == 10000087) return true;
-                if (owner != null && (owner.HasBuff(BuffType.BengTianBu) || owner.HasBuff(BuffType.XiaZhangPaiSuanBengQuan)))
+                if (owner != null && (CharHasBuff(owner, BuffType.BengTianBu) || CharHasBuff(owner, BuffType.XiaZhangPaiSuanBengQuan)))
                     return true;
                 return false;
             }
             if (filterName == "云剑")
             {
                 return owner != null
-                    && (owner.HasBuff(BuffType.XiaZhangPaiSuanZuoYunJian)
-                        || owner.HasBuff(BuffType.SuoYouPaiShiZuoYunJian)
-                        || owner.HasBuff(BuffType.WanNengJian));
+                    && (CharHasBuff(owner, BuffType.XiaZhangPaiSuanZuoYunJian)
+                        || CharHasBuff(owner, BuffType.SuoYouPaiShiZuoYunJian)
+                        || CharHasBuff(owner, BuffType.WanNengJian));
             }
             if (filterName == "狂剑")
             {
                 return owner != null
-                    && (owner.HasBuff(BuffType.XiaZhangPaiSuanZuoKuangJian)
-                        || owner.HasBuff(BuffType.WanNengJian));
+                    && (CharHasBuff(owner, BuffType.XiaZhangPaiSuanZuoKuangJian)
+                        || CharHasBuff(owner, BuffType.WanNengJian));
             }
             if (filterName == "灵剑")
             {
-                return owner != null && owner.HasBuff(BuffType.WanNengJian);
+                if (nativeBase == 213) return true;
+                return owner != null && CharHasBuff(owner, BuffType.WanNengJian);
+            }
+            if (filterName == "剑阵")
+            {
+                if (owner != null && CharHasBuff(owner, (BuffType)582) && cardName.IndexOf("狂剑", StringComparison.Ordinal) >= 0)
+                    return true;
+                return false;
             }
             if (filterName == "后招")
             {
@@ -709,7 +824,7 @@ namespace ArenaCardDiy.Game
             return false;
         }
 
-        void FireMatchingEnchants(ActiveCardFrame frame)
+        void FireMatchingEnchants(ActiveCardFrame frame, bool beforeCardPhase)
         {
             if (frame == null || frame.Src == null || _activeEnchants.Count == 0) return;
             if (IsCharacterDead(frame.Src) || IsCharacterDead(frame.Dst)) return;
@@ -725,16 +840,27 @@ namespace ArenaCardDiy.Game
                 {
                     ActiveEnchant enc = _activeEnchants[i];
                     if (enc.Owner != frame.Src) continue;
+                    if (enc.BeforeCard != beforeCardPhase) continue;
                     if (enc.RegisteredOnPlaySeq == frame.PlaySeq) continue;
                     if (enc.RemainingCharges <= 0)
                     {
                         _activeEnchants.RemoveAt(i);
                         continue;
                     }
-                    if (!MatchesCardFilter(frame.Src, cfg, frame.CardItem, enc.FilterName)) continue;
+                    if (!MatchesCardFilter(frame.Src, cfg, frame.CardItem, enc.FilterName, frame.DepletedAnima))
+                    {
+                        enc.CardsSinceRegistered++;
+                        continue;
+                    }
 
-                    // 崩拳·连顺延机制：当前牌为崩拳·连且开启顺延时，触发效果但不消耗附魔层数，顺延给第三张牌！
-                    if (!(enc.PassThroughLianBeng && isLianBeng))
+                    int gap = enc.CardsSinceRegistered;
+
+                    // 崩拳·连顺延机制：当前牌为崩拳·连且开启顺延时，触发效果但不消耗附魔层数，且从连崩重新计间隔牌数！
+                    if (enc.PassThroughLianBeng && isLianBeng)
+                    {
+                        enc.CardsSinceRegistered = 0;
+                    }
+                    else
                     {
                         enc.RemainingCharges--;
                         if (enc.RemainingCharges <= 0) _activeEnchants.RemoveAt(i);
@@ -742,6 +868,7 @@ namespace ArenaCardDiy.Game
                     }
 
                     var adapter = new BattleEffectAdapter(this, frame.Src, frame.Dst, frame.Action, frame.CardItem, frame, enc.BaseCardId);
+                    adapter.SeedEnchantGap(gap);
                     var atkSink = new SecondaryAttackSink(this, frame.Src, frame.Dst);
                     EffectEvaluator.ExecuteAllSync(enc.Steps, adapter, adapter, atkSink.OnAttack);
                 }

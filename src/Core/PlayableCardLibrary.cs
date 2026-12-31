@@ -252,6 +252,29 @@ namespace ArenaCardDiy.Core
             return removed;
         }
 
+        public int SetEnabledByVisualIds(IList<string> visualIds, bool enabled)
+        {
+            if (visualIds == null || visualIds.Count == 0 || _cards.Count == 0) return 0;
+            int changed = 0;
+            for (int i = 0; i < _cards.Count; i++)
+            {
+                string cid = _cards[i].Visual.Id;
+                for (int j = 0; j < visualIds.Count; j++)
+                {
+                    if (string.Equals(cid, visualIds[j], StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (_cards[i].EnabledInArena != enabled)
+                        {
+                            _cards[i].EnabledInArena = enabled;
+                            changed++;
+                        }
+                        break;
+                    }
+                }
+            }
+            return changed;
+        }
+
         public PlayableCard AddCard(PlayableCard card)
         {
             return AddCardInternal(card);
@@ -275,10 +298,26 @@ namespace ArenaCardDiy.Core
 
         public PlayableJsonImportResult ImportJson(string json, bool replaceExisting)
         {
+            int added;
+            int updated;
+            return ImportJsonWithMode(json, replaceExisting ? "replace" : "append", out added, out updated);
+        }
+
+        /// <summary>
+        /// 支持三种导入模式：
+        ///   - "merge"  ：按 Visual.Id / SourceCardDiyId / 卡名智能合并更新（保留稳定 RuntimeBaseId；若导入包无效果则保留原效果）；
+        ///   - "append" ：全部作为新卡追加；
+        ///   - "replace"：清空现有卡库后全量导入。
+        /// </summary>
+        public PlayableJsonImportResult ImportJsonWithMode(string json, string mode, out int added, out int updated)
+        {
+            added = 0;
+            updated = 0;
             PlayableJsonImportResult res = PlayableCardJson.Deserialize(json);
             if (!res.Ok) return res;
 
-            if (replaceExisting)
+            string m = string.IsNullOrEmpty(mode) ? "merge" : mode.Trim().ToLowerInvariant();
+            if (m == "replace")
             {
                 _cards.Clear();
                 _selectedIndex = -1;
@@ -286,10 +325,70 @@ namespace ArenaCardDiy.Core
 
             for (int i = 0; i < res.Cards.Count; i++)
             {
-                AddCardInternal(res.Cards[i]);
+                PlayableCard incoming = res.Cards[i];
+                if (incoming == null) continue;
+                incoming.Normalize();
+
+                if (m == "merge")
+                {
+                    PlayableCard existing = FindMergeTarget(incoming);
+                    if (existing != null)
+                    {
+                        string keepId = !string.IsNullOrEmpty(incoming.Visual.Id) ? incoming.Visual.Id : existing.Visual.Id;
+                        int keepBaseId = existing.RuntimeBaseId;
+                        bool incomingHasEffects = !IsEffectsEmpty(incoming.Effects);
+
+                        existing.Visual = incoming.Visual.Clone(keepId);
+                        existing.RuntimeBaseId = keepBaseId;
+                        existing.EnabledInArena = incoming.EnabledInArena;
+                        if (!string.IsNullOrEmpty(incoming.SourceCardDiyId))
+                            existing.SourceCardDiyId = incoming.SourceCardDiyId;
+                        if (incomingHasEffects)
+                            existing.Effects = incoming.Effects.Clone();
+                        existing.Normalize();
+                        updated++;
+                        continue;
+                    }
+                }
+
+                AddCardInternal(incoming);
+                added++;
             }
             if (_cards.Count > 0 && _selectedIndex < 0) _selectedIndex = 0;
             return res;
+        }
+
+        PlayableCard FindMergeTarget(PlayableCard incoming)
+        {
+            if (incoming == null || incoming.Visual == null) return null;
+            if (!string.IsNullOrEmpty(incoming.Visual.Id))
+            {
+                int idx = FindIndexByVisualId(incoming.Visual.Id);
+                if (idx >= 0) return _cards[idx];
+            }
+            if (!string.IsNullOrEmpty(incoming.SourceCardDiyId))
+            {
+                PlayableCard bySrc = FindByCardDiySource(incoming.SourceCardDiyId);
+                if (bySrc != null) return bySrc;
+            }
+            if (!string.IsNullOrEmpty(incoming.Visual.Name))
+            {
+                for (int i = 0; i < _cards.Count; i++)
+                {
+                    if (string.Equals(_cards[i].Visual.Name, incoming.Visual.Name, StringComparison.Ordinal))
+                        return _cards[i];
+                }
+            }
+            return null;
+        }
+
+        static bool IsEffectsEmpty(CardGameplayEffects g)
+        {
+            if (g == null) return true;
+            return g.NativeSubcategoryOverride == 0
+                && (g.Lv1 == null || g.Lv1.IsEmpty)
+                && (g.Lv2 == null || g.Lv2.IsEmpty)
+                && (g.Lv3 == null || g.Lv3.IsEmpty);
         }
 
         /// <summary>

@@ -144,7 +144,7 @@ namespace ArenaCardDiy.Core
             if (Kind == EffectCatalog.CondNeighborName)
             {
                 string s = Stat != null ? Stat.Trim().ToLowerInvariant() : "prev";
-                Stat = (s == "next" || s == "either") ? s : "prev";
+                Stat = (s == "next" || s == "either" || s == "skipped") ? s : "prev";
             }
             else
             {
@@ -152,7 +152,8 @@ namespace ArenaCardDiy.Core
             }
             if (BuffId < 0) BuffId = 0;
             TextArg = TextArg != null ? TextArg.Trim() : "";
-            if (TextArg.Length > 24) TextArg = TextArg.Substring(0, 24);
+            int maxTextLen = (Kind == EffectCatalog.CondFormulaCmp || Kind == EffectCatalog.CondWuXingActive) ? 120 : 24;
+            if (TextArg.Length > maxTextLen) TextArg = TextArg.Substring(0, maxTextLen);
             if (Kind == EffectCatalog.CondGuaChance)
             {
                 if (Threshold < 1) Threshold = 1;
@@ -179,6 +180,7 @@ namespace ArenaCardDiy.Core
         public int Count = 1;           // 攻击段数 / 附魔生效张数或攻击次数（1..20）
         public ValueExpr CountExpr;     // 可选：动态攻击段数（如每 X 体魄多 1 段）
         public int RandomMax = 0;       // 随机额外上限（> 0 时表示「基础~随机上限」）
+        public ValueExpr RandomMaxExpr; // 可选：动态随机上限（如星弈·倒扑「1~(3+失去*2)星力」）
         public bool IgnoreDef = false;  // 攻击 / 下次攻击附魔是否无视防御
         public int QiShiMult = 1;       // 攻击气势倍率（1=原版，2=双倍气势）
         public int JianYiMult = 1;      // 攻击剑意倍率（1=原版，2=双倍剑意）
@@ -187,6 +189,9 @@ namespace ArenaCardDiy.Core
         public string SpendMode = EffectCatalog.SpendExact;
         public string FilterName = "";          // ActEnchantNext：目标牌名/类别关键词（空=任意下张牌；支持「崩拳」「云剑」「狂剑」「灵剑」「后招」）
         public bool PassThroughLianBeng = true; // ActEnchantNext：遇到「崩拳·连」时是否顺延保留给再下一张牌
+        public bool BeforeCard = false;         // ActEnchantNext：是否在目标牌出牌前结算（默认 false = 出牌后）
+        public bool NoOverflowDef = false;      // ActBuff(气势)：超出上限部分不转为防，并将溢出量写入 LastDelta
+        public string SharedKey = "";           // ActAddTrigger：同名共享单回合最多触发 1 次防重键
         public string TransferMode = EffectCatalog.TransferSpecific; // ActTransferBuff：specific | one_debuff | all_debuffs
         public string PotencyTarget = EffectCatalog.PotencyXuRuo;    // ActDebuffPotency：xuruo | pozhan
         public string Scope = EffectCatalog.ScopeBattle;             // ActActionAgainCap：battle | turn
@@ -195,7 +200,8 @@ namespace ArenaCardDiy.Core
         public int GridA = 1;                                        // ActSwapCards(custom)：1..8
         public int GridB = 2;                                        // ActSwapCards(custom)：1..8
         public bool RaiseTo = false;                                 // ActBuff：是否「加至 N 层」（而非增减 N 层）
-        public int DurationTurns = 0;                                // ActStatAlias / ActCostSub / ActAddTrigger：持续回合数（0=本场持续）
+        public int DurationTurns = 0;                                // ActStatAlias / ActCostSub / ActAddTrigger / ActDamageReduce：持续回合数（0=本场持续）
+        public int MaxTriggers = 0;                                  // ActAddTrigger：最大触发次数（0=不限，1=一次性触发）
         public string Timing = EffectCatalog.TrigOnDefLoss;          // ActAddTrigger：触发时机
         public ConditionSpec Condition = new ConditionSpec();        // ActIf 条件；或 ActSpend 可选「满足此条件时不消耗资源但仍走成功分支」
         public bool UseWaiveCondition = false;                       // ActSpend：是否启用 Condition 作为免耗条件
@@ -216,6 +222,7 @@ namespace ArenaCardDiy.Core
             s.Count = Count;
             s.CountExpr = CountExpr != null ? CountExpr.Clone() : null;
             s.RandomMax = RandomMax;
+            s.RandomMaxExpr = RandomMaxExpr != null ? RandomMaxExpr.Clone() : null;
             s.IgnoreDef = IgnoreDef;
             s.QiShiMult = QiShiMult;
             s.JianYiMult = JianYiMult;
@@ -224,6 +231,9 @@ namespace ArenaCardDiy.Core
             s.SpendMode = SpendMode;
             s.FilterName = FilterName ?? "";
             s.PassThroughLianBeng = PassThroughLianBeng;
+            s.BeforeCard = BeforeCard;
+            s.NoOverflowDef = NoOverflowDef;
+            s.SharedKey = SharedKey ?? "";
             s.TransferMode = TransferMode;
             s.PotencyTarget = PotencyTarget;
             s.Scope = Scope;
@@ -233,6 +243,7 @@ namespace ArenaCardDiy.Core
             s.GridB = GridB;
             s.RaiseTo = RaiseTo;
             s.DurationTurns = DurationTurns;
+            s.MaxTriggers = MaxTriggers;
             s.Timing = Timing;
             s.Condition = Condition != null ? Condition.Clone() : new ConditionSpec();
             s.UseWaiveCondition = UseWaiveCondition;
@@ -282,6 +293,14 @@ namespace ArenaCardDiy.Core
 
             if (RandomMax < 0) RandomMax = 0;
             if (RandomMax > 9999) RandomMax = 9999;
+            if (RandomMaxExpr != null)
+            {
+                RandomMaxExpr.Normalize();
+                if (!RandomMaxExpr.HasScaling && RandomMaxExpr.Base <= 0)
+                {
+                    RandomMaxExpr = null;
+                }
+            }
             if (QiShiMult < 1) QiShiMult = 1;
             if (QiShiMult > 5) QiShiMult = 5;
             if (JianYiMult < 1) JianYiMult = 1;
@@ -292,6 +311,8 @@ namespace ArenaCardDiy.Core
             SpendMode = EffectCatalog.NormalizeSpendMode(SpendMode);
             FilterName = FilterName != null ? FilterName.Trim() : "";
             if (FilterName.Length > 24) FilterName = FilterName.Substring(0, 24);
+            SharedKey = SharedKey != null ? SharedKey.Trim() : "";
+            if (SharedKey.Length > 32) SharedKey = SharedKey.Substring(0, 32);
             TransferMode = EffectCatalog.NormalizeTransferMode(TransferMode);
             PotencyTarget = EffectCatalog.NormalizePotencyTarget(PotencyTarget);
             if (Kind == EffectCatalog.ActCardAtkMod)
@@ -300,6 +321,11 @@ namespace ArenaCardDiy.Core
             else if (Kind == EffectCatalog.ActDirectDamage)
                 Scope = string.Equals(Scope, EffectCatalog.DmgModeHitDef, System.StringComparison.OrdinalIgnoreCase)
                     ? EffectCatalog.DmgModeHitDef : EffectCatalog.DmgModeReduceHp;
+            else if (Kind == EffectCatalog.ActAddXingWei)
+            {
+                string xw = Scope != null ? Scope.Trim().ToLowerInvariant() : "";
+                Scope = (xw == "next" || xw == "prev") ? xw : "self";
+            }
             else
                 Scope = EffectCatalog.NormalizeScope(Scope);
             SwapMode = EffectCatalog.NormalizeSwapMode(SwapMode);
@@ -310,6 +336,8 @@ namespace ArenaCardDiy.Core
             if (GridB > 8) GridB = 8;
             if (DurationTurns < 0) DurationTurns = 0;
             if (DurationTurns > 99) DurationTurns = 99;
+            if (MaxTriggers < 0) MaxTriggers = 0;
+            if (MaxTriggers > 99) MaxTriggers = 99;
             Timing = EffectCatalog.NormalizeTiming(Timing);
 
             if (Condition == null) Condition = new ConditionSpec();
@@ -398,6 +426,7 @@ namespace ArenaCardDiy.Core
         public int MaxTriggers = 0; // 0 = 不限次数
         public int DurationTurns = 0; // 0 = 本场持续，>0 = 持续 N 回合
         public int Threshold = 1; // 每累计 N 点触发 1 次（on_def_loss 等）
+        public string SharedKey = ""; // 非空时同键共享每回合最多触发 1 次
         public bool PassiveInDeck = false;
         public readonly List<EffectStep> Steps = new List<EffectStep>();
 
@@ -409,6 +438,7 @@ namespace ArenaCardDiy.Core
             h.MaxTriggers = MaxTriggers;
             h.DurationTurns = DurationTurns;
             h.Threshold = Threshold;
+            h.SharedKey = SharedKey ?? "";
             h.PassiveInDeck = PassiveInDeck;
             for (int i = 0; i < Steps.Count; i++)
             {
@@ -428,6 +458,8 @@ namespace ArenaCardDiy.Core
             if (DurationTurns > 99) DurationTurns = 99;
             if (Threshold < 1) Threshold = 1;
             if (Threshold > 999) Threshold = 999;
+            SharedKey = SharedKey != null ? SharedKey.Trim() : "";
+            if (SharedKey.Length > 32) SharedKey = SharedKey.Substring(0, 32);
             for (int i = Steps.Count - 1; i >= 0; i--)
             {
                 if (Steps[i] == null) Steps.RemoveAt(i);
@@ -479,18 +511,20 @@ namespace ArenaCardDiy.Core
     }
 
     /// <summary>
-    /// 条件免耗规则（满足条件时，此牌不消耗灵气 / 生命 / 此牌自身消耗与耗尽）。
+    /// 条件免耗/减耗规则（满足条件时，此牌免除或按 ReduceAmount 减少灵气 / 生命消耗，或免除耗尽）。
     /// </summary>
     public sealed class CostWaiveRule
     {
         public string WaiveTarget = EffectCatalog.WaiveAnima;
         public ConditionSpec Condition = new ConditionSpec();
+        public ValueExpr ReduceAmount; // 可选：非空且 >0 时按量减耗，为空时全免为 0
 
         public CostWaiveRule Clone()
         {
             var r = new CostWaiveRule();
             r.WaiveTarget = WaiveTarget;
             r.Condition = Condition != null ? Condition.Clone() : new ConditionSpec();
+            r.ReduceAmount = ReduceAmount != null ? ReduceAmount.Clone() : null;
             return r;
         }
 
@@ -499,6 +533,14 @@ namespace ArenaCardDiy.Core
             WaiveTarget = EffectCatalog.NormalizeWaiveTarget(WaiveTarget);
             if (Condition == null) Condition = new ConditionSpec();
             Condition.Normalize();
+            if (ReduceAmount != null)
+            {
+                ReduceAmount.Normalize();
+                if (!ReduceAmount.HasScaling && ReduceAmount.Base <= 0)
+                {
+                    ReduceAmount = null;
+                }
+            }
         }
     }
 

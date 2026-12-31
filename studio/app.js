@@ -128,10 +128,15 @@ function updateTopPills(){
 // ── 左侧卡库 & 多选/全选/反选批量删除 ──────────────────────────────
 function getFilteredCards(){
   const q = (document.getElementById('libSearch').value||'').trim().toLowerCase();
+  const sectEl = document.getElementById('libSectFilter');
+  const sf = sectEl ? sectEl.value : 'ALL';
   const res = [];
   (state.cards||[]).forEach((c,i)=>{
+    if (sf && sf !== 'ALL' && (c.sect || 'None') !== sf) return;
     if (!q || (c.name||'').toLowerCase().includes(q) || String(c.runtimeBaseId||'').includes(q)) res.push({c,i});
   });
+  const cntEl = document.getElementById('libCountBadge');
+  if (cntEl) cntEl.textContent = String(res.length);
   return res;
 }
 function toggleBatchMode(){
@@ -143,13 +148,24 @@ function toggleBatchMode(){
   renderLibrary();
 }
 function updateBatchButton(){
+  const sz = batchChecked.size;
   const btn = document.getElementById('btnBatchDel');
-  btn.textContent = `删除 (${batchChecked.size})`;
-  btn.disabled = batchChecked.size === 0;
+  btn.textContent = `删除 (${sz})`;
+  btn.disabled = sz === 0;
+  const en = document.getElementById('btnBatchEn'); if (en) en.disabled = sz === 0;
+  const dis = document.getElementById('btnBatchDis'); if (dis) dis.disabled = sz === 0;
 }
 function batchSelectAll(){ getFilteredCards().forEach(x=>batchChecked.add(x.c.id)); updateBatchButton(); renderLibrary(); }
 function batchInvert(){ getFilteredCards().forEach(x=>{ if(batchChecked.has(x.c.id)) batchChecked.delete(x.c.id); else batchChecked.add(x.c.id); }); updateBatchButton(); renderLibrary(); }
 function batchClear(){ batchChecked.clear(); updateBatchButton(); renderLibrary(); }
+async function batchSetEnabled(enabled){
+  if (!batchChecked.size) return;
+  try {
+    const data = await api('POST','/api/card/enable-batch',{ ids:[...batchChecked], enabled });
+    applyStateData(data,false);
+    toast(data.message || (enabled ? '已批量启用' : '已批量停用'));
+  } catch(e){ toast('批量操作失败：'+e.message); }
+}
 async function batchDeleteSelected(){
   if (!batchChecked.size) return;
   if (!confirm(`确定批量删除已勾选的 ${batchChecked.size} 张自定义卡牌吗？`)) return;
@@ -624,10 +640,27 @@ async function loadExportJson(scope){
   try{ const r=await api('GET','/api/export-json?scope='+scope); document.getElementById('txtJsonBox').value=r.json||''; }catch(e){ toast(e.message); }
 }
 function copyJsonBox(){ const el=document.getElementById('txtJsonBox'); el.select(); document.execCommand('copy'); toast('已复制 JSON'); }
+function onPickImportJsonFile(inp){
+  const f = inp.files && inp.files[0]; inp.value=''; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    const txt = String(rd.result||'');
+    document.getElementById('txtJsonBox').value = txt;
+    let info = f.name;
+    try {
+      const parsed = JSON.parse(txt);
+      const cnt = Array.isArray(parsed) ? parsed.length : (Array.isArray(parsed.cards) ? parsed.cards.length : 1);
+      info += `（${cnt} 张牌）`;
+    } catch(_){}
+    toast('已载入文件：' + info + '，点击右下角「导入此 JSON」即可生效');
+  };
+  rd.readAsText(f, 'utf-8');
+}
 async function doImportJson(){
   const json=document.getElementById('txtJsonBox').value;
-  const replace=document.getElementById('chkImportReplace').checked;
-  try{ const d=await api('POST','/api/import-json',{json,replace}); closeModal('jsonModal'); applyStateData(d,false); toast(d.message||'导入成功'); }catch(e){ toast(e.message); }
+  const modeEl=document.getElementById('selImportMode');
+  const mode=modeEl ? modeEl.value : 'merge';
+  try{ const d=await api('POST','/api/import-json',{json,mode}); closeModal('jsonModal'); applyStateData(d,false); toast(d.message||'导入成功'); }catch(e){ toast(e.message); }
 }
 
 document.addEventListener('keydown', ev=>{

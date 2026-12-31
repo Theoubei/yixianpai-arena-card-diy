@@ -25,10 +25,11 @@ function exprSummary(e){
   let s = String(e.base||0);
   if (e.scaleSource && e.scaleSource !== 'none') {
     const src = e.scaleSource==='keyword_play_count' ? (e.scaleFilter?`用过「${e.scaleFilter}」`:'已用牌数')
+      : (e.scaleSource==='unique_keyword_play_count' ? (e.scaleFilter?`不同「${e.scaleFilter}」种数`:'不同牌种数')
       : (e.scaleSource==='deck_keyword_count' ? (e.scaleFilter?`卡组「${e.scaleFilter}」`:'卡组牌数')
       : (e.scaleSource==='self_buff'?buffNameById(e.scaleBuffId||6)
       : (e.scaleSource==='enemy_buff'?('敌'+buffNameById(e.scaleBuffId||100))
-      : ((SCALE_SOURCES.find(x=>x[0]===e.scaleSource)||['',''])[1].replace(/^[^\u4e00-\u9fa5]+/,'')))));
+      : ((SCALE_SOURCES.find(x=>x[0]===e.scaleSource)||['',''])[1].replace(/^[^\u4e00-\u9fa5]+/,''))))));
     const op = e.scaleOp||'+';
     const mul = (e.scaleNumerator&&e.scaleNumerator!==1)?('×'+e.scaleNumerator):'';
     const div = (e.scaleDenominator&&e.scaleDenominator>1)?('÷'+e.scaleDenominator):'';
@@ -44,18 +45,22 @@ function stepSummary(s){
   if (k==='heal') return `${who}回血${v}`;
   if (k==='direct_damage') return s.scope==='hit_def' ? `对${who}造${v}伤` : `${who}失血${v}`;
   if (k==='lose_hp_max_hp') return `减${who}${v}血及上限`;
-  if (k==='buff') return `${who}[${buffNameById(s.buffId||6)}] ${s.raiseTo?'加至':''}${v}`;
+  if (k==='buff') return `${who}[${buffNameById(s.buffId||6)}] ${s.raiseTo?'加至':''}${v}${s.noOverflowDef?'·不转防':''}`;
   if (k==='card_atk_mod') return s.scope==='convert_hp_max' ? `每${s.count||2}攻→减${v}血上限` : `本牌攻+${v}`;
   if (k==='stat_alias') return `${s.spendResource==='def'?'防':(s.spendResource==='hp'?'血':(s.spendResource==='tipo'?'体魄':'灵气'))}→${buffNameById(s.buffId||10)}${s.durationTurns>0?'·'+s.durationTurns+'回':''}`;
   if (k==='cost_sub') return `「${s.filterName||'任意'}」改耗${v}${s.spendResource==='buff'?buffNameById(s.buffId||2):s.spendResource}${s.durationTurns>0?'·'+s.durationTurns+'回':''}`;
-  if (k==='add_trigger') return `${s.timing==='on_def_loss'?('每失'+v+'防'):s.timing}${s.durationTurns>0?'·'+s.durationTurns+'回':''}`;
+  if (k==='add_trigger') return `${s.timing==='on_def_loss'?('每失'+v+'防'):((s.timing==='on_gain'||s.timing==='enemy_on_gain')?((s.timing==='enemy_on_gain'?'敌':'')+'获'+(s.filterName||'增益')):s.timing)}${s.maxTriggers>0?'·限'+s.maxTriggers+'次':''}${s.durationTurns>0?'·'+s.durationTurns+'回':''}`;
+  if (k==='damage_reduce') return `${who}下${s.count||1}次受伤-${v}`;
+  if (k==='activate_next_wuxing') return '激活后1格五行';
+  if (k==='activate_unattacked_wuxing') return '激活未攻牌五行';
+  if (k==='add_xingwei') return s.scope==='next'?'后1格加星位':(s.scope==='prev'?'前1格加星位':'当前格加星位');
   if (k==='growth') return `本牌成长+${v}`;
   if (k==='jump_slot') return s.jumpMode==='prev'?`跳回上${v}张`:(s.jumpMode==='next'?`跳过下${v}张`:(s.jumpMode==='keyword'?`跳至「${s.filterName||'?'}」`:`跳至第${v}张`));
   if (k==='skip_turn') return `${who}无法行动${v}回合`;
   if (k==='action_again') return '再次行动';
   if (k==='if') return '条件分支 IF';
-  if (k==='enchant_next') return `下${s.count||1}张「${s.filterName||'任意'}」附魔`;
-  if (k==='enchant_next_attack') return `下次攻击+${v}`;
+  if (k==='enchant_next') return `${s.beforeCard?'前·':''}下${s.count||1}张「${s.filterName||'任意'}」附魔`;
+  if (k==='enchant_next_attack') return `下${s.count||1}次${s.filterName?'「'+s.filterName+'」':''}攻+${v}`;
   if (k==='transfer_buff') return '转移状态→'+who;
   return (STEP_KINDS.find(x=>x[0]===k)||['',k])[1];
 }
@@ -63,6 +68,7 @@ function hasAdvancedExpr(s){
   const a = s.amount || {};
   return !!(a.formula || (a.scaleSource && a.scaleSource!=='none') || (a.scaleSource2 && a.scaleSource2!=='none')
     || (s.countExpr && s.countExpr.scaleSource && s.countExpr.scaleSource!=='none')
+    || (s.randomMaxExpr && (s.randomMaxExpr.formula || (s.randomMaxExpr.scaleSource && s.randomMaxExpr.scaleSource!=='none')))
     || s.ignoreDef || (s.qiShiMult>1) || (s.jianYiMult>1) || (s.randomMax>0));
 }
 
@@ -71,16 +77,16 @@ function makeDefaultStep(kind){
   const enemyDef = ['attack','direct_damage','lose_hp_max_hp','skip_turn','skip_next_card','transfer_buff','debuff_potency'].includes(kind);
   const s = {
     kind, target: enemyDef?'enemy':'self',
-    amount:{ base: kind==='attack'?6:(kind==='def'?5:(kind==='heal'||kind==='max_hp'?5:(kind==='growth'||kind==='lose_hp_max_hp'||kind==='add_trigger'?3:(kind==='debuff_potency'?20:1)))),
+    amount:{ base: kind==='attack'?6:(kind==='def'||kind==='damage_reduce'?5:(kind==='heal'||kind==='max_hp'?5:(kind==='growth'||kind==='lose_hp_max_hp'||kind==='add_trigger'?3:(kind==='debuff_potency'?20:1)))),
              scaleOp:'+', scaleSource:'none', scaleBuffId:6, scaleFilter:'', scaleNumerator:1, scaleDenominator:1, scaleCap:0, consumeSource:false,
              scaleOp2:'+', scaleSource2:'none', scaleBuffId2:100, scaleFilter2:'', scaleNumerator2:1, scaleDenominator2:1, formula:'' },
     count: kind==='card_atk_mod'?2:1, randomMax:0, ignoreDef:false, qiShiMult:1, jianYiMult:1,
     buffId: kind==='stat_alias'?10:(kind==='cost_sub'?2:(kind==='buff'?6:100)),
     spendResource: kind==='stat_alias'?'anima':'buff', spendMode:'exact',
-    filterName: kind==='cost_sub'?'木灵':'', passThroughLianBeng:true, transferMode:'all_debuffs', potencyTarget:'pozhan',
-    scope: kind==='card_atk_mod'?'add_atk':(kind==='direct_damage'?'reduce_hp':'battle'),
+    filterName: kind==='cost_sub'?'木灵':'', passThroughLianBeng:true, beforeCard:false, noOverflowDef:false, sharedKey:'', transferMode:'all_debuffs', potencyTarget:'pozhan',
+    scope: kind==='card_atk_mod'?'add_atk':(kind==='direct_damage'?'reduce_hp':(kind==='add_xingwei'?'self':'battle')),
     swapMode:'next', jumpMode:'slot', gridA:1, gridB:2,
-    raiseTo:false, durationTurns:(kind==='stat_alias'||kind==='cost_sub')?3:(kind==='add_trigger'?4:0), timing:'on_def_loss',
+    raiseTo:false, durationTurns:(kind==='stat_alias'||kind==='cost_sub')?3:(kind==='add_trigger'?4:0), maxTriggers:0, timing:'on_def_loss',
     condition:{ kind:'lianyun', op:'>=', stat:'hp', buffId:6, threshold:1, textArg:'', negate:false },
     useWaiveCondition:false, thenSteps:[], elseSteps:[]
   };
@@ -114,8 +120,8 @@ function renderStepList(container, steps, depth, keyPrefix, emptyText){
     const cls = k==='attack'||k==='lose_hp_max_hp'||k==='card_atk_mod'?'kind-attack':(k==='def'||k==='anima'||k==='stat_alias'?'kind-def':(k==='if'?'kind-if':(k==='spend'||k==='cost_sub'?'kind-spend':(k==='repeat'?'kind-repeat':(k==='enchant_next'||k==='enchant_next_attack'||k==='add_trigger'?'kind-enchant':(k==='skip_turn'||k==='jump_slot'||k==='skip_next_card'||k==='transfer_buff'?'kind-control':'kind-buff'))))));
     card.className = 'step-card ' + cls;
 
-    const noTarget = ['if','repeat','spend','enchant_next','enchant_next_attack','action_again','growth','add_xingwei','upgrade_deck_card','card_atk_mod','cost_sub','add_trigger'].includes(k);
-    const noAmount = ['if','action_again','add_xingwei','reverse_order','swap_cards','remove_buff','enchant_next','halve_debuffs','stat_alias'].includes(k);
+    const noTarget = ['if','repeat','spend','enchant_next','enchant_next_attack','action_again','growth','add_xingwei','upgrade_deck_card','card_atk_mod','cost_sub','add_trigger','activate_next_wuxing','activate_unattacked_wuxing'].includes(k);
+    const noAmount = ['if','action_again','add_xingwei','reverse_order','swap_cards','remove_buff','enchant_next','halve_debuffs','stat_alias','activate_next_wuxing','activate_unattacked_wuxing'].includes(k);
     const needBuff = k==='buff'||k==='remove_buff'||(k==='transfer_buff'&&s.transferMode==='specific');
     const showScaleBtn = !noAmount || k==='attack';
     const scaleExpanded = openScalingKeys.has(stepKey) || hasAdvancedExpr(s);
@@ -169,7 +175,19 @@ function renderStepList(container, steps, depth, keyPrefix, emptyText){
         rm.innerHTML = `<option value="0" ${!s.raiseTo?'selected':''}>增减</option><option value="1" ${s.raiseTo?'selected':''}>加至</option>`;
         rm.onchange = ()=>{ s.raiseTo=rm.value==='1'; dirty=true; bindStarToUi(); };
         head.appendChild(rm);
+        if ((s.buffId||6) === 16) {
+          const nof = document.createElement('label'); nof.className='inline'; nof.style.fontSize='11px';
+          nof.innerHTML = `<input type="checkbox" ${s.noOverflowDef?'checked':''}/>溢出不转防`;
+          nof.querySelector('input').onchange = e=>{ s.noOverflowDef=e.target.checked; dirty=true; bindStarToUi(); };
+          head.appendChild(nof);
+        }
       }
+    }
+    if (k==='add_xingwei') {
+      const xs = document.createElement('select');
+      xs.innerHTML = `<option value="self" ${(s.scope||'self')==='self'?'selected':''}>当前格</option><option value="next" ${s.scope==='next'?'selected':''}>后1格(顺反转)</option><option value="prev" ${s.scope==='prev'?'selected':''}>前1格</option>`;
+      xs.onchange = ()=>{ s.scope=xs.value; dirty=true; bindStarToUi(); };
+      head.appendChild(xs);
     }
     if (k==='direct_damage') {
       const dm = document.createElement('select');
@@ -219,14 +237,24 @@ function renderStepList(container, steps, depth, keyPrefix, emptyText){
       st.innerHTML = TRIG_TIMINGS.map(([v,l])=>`<option value="${v}" ${(s.timing||'on_def_loss')===v?'selected':''}>${l}</option>`).join('');
       st.onchange = ()=>{ s.timing=st.value; dirty=true; bindStarToUi(); };
       head.appendChild(st);
-      if (['before_card','after_card','enemy_before_card','enemy_after_card'].includes(s.timing)) {
-        const fl = document.createElement('input'); fl.type='text'; fl.style.width='95px'; fl.placeholder='关键词'; fl.value=s.filterName||'';
+      if (['before_card','after_card','enemy_before_card','enemy_after_card','on_gain','enemy_on_gain'].includes(s.timing)) {
+        const fl = document.createElement('input'); fl.type='text'; fl.style.width='110px';
+        fl.placeholder = (s.timing==='on_gain'||s.timing==='enemy_on_gain')?'如 anima|buff:3':'关键词/耗生命/耗尽灵气'; fl.value=s.filterName||'';
         fl.onchange = ()=>{ s.filterName=fl.value; dirty=true; };
         head.appendChild(fl);
       }
       const du = document.createElement('input'); du.type='number'; du.min=0; du.max=99; du.className='num-xs'; du.value=s.durationTurns||0; du.title='持续回合(0=本场)';
       du.onchange = ()=>{ s.durationTurns=Math.max(0,+du.value||0); dirty=true; bindStarToUi(); };
-      head.append(document.createTextNode('持续'), du, document.createTextNode('回·阈值'));
+      const mx = document.createElement('input'); mx.type='number'; mx.min=0; mx.max=99; mx.className='num-xs'; mx.value=s.maxTriggers||0; mx.title='限触发次数(0=不限)';
+      mx.onchange = ()=>{ s.maxTriggers=Math.max(0,+mx.value||0); dirty=true; bindStarToUi(); };
+      const sk = document.createElement('input'); sk.type='text'; sk.style.width='76px'; sk.placeholder='共享防重键'; sk.title='同名每回合共享最多1次'; sk.value=s.sharedKey||'';
+      sk.onchange = ()=>{ s.sharedKey=sk.value; dirty=true; };
+      head.append(document.createTextNode('持续'), du, document.createTextNode('回·限'), mx, sk, document.createTextNode(s.timing==='on_def_loss'?'阈值':'传值'));
+    }
+    if (k==='damage_reduce') {
+      const cn = document.createElement('input'); cn.type='number'; cn.min=1; cn.max=20; cn.className='num-xs'; cn.value=s.count||1; cn.title='生效次数';
+      cn.onchange = ()=>{ s.count=Math.max(1,+cn.value||1); dirty=true; bindStarToUi(); };
+      head.append(document.createTextNode('下'), cn, document.createTextNode('次 减'));
     }
     if (k==='debuff_potency') {
       const sp = document.createElement('select');
@@ -259,12 +287,17 @@ function renderStepList(container, steps, depth, keyPrefix, emptyText){
       const pt = document.createElement('label'); pt.className='inline'; pt.style.fontSize='11.5px';
       pt.innerHTML = `<input type="checkbox" ${s.passThroughLianBeng!==false?'checked':''}/> 崩拳·连顺延`;
       pt.querySelector('input').onchange = e=>{ s.passThroughLianBeng=e.target.checked; dirty=true; };
-      head.append(fl, document.createTextNode('×'), cn, pt);
+      const bc = document.createElement('label'); bc.className='inline'; bc.style.fontSize='11.5px';
+      bc.innerHTML = `<input type="checkbox" ${s.beforeCard?'checked':''}/> 出牌前生效`;
+      bc.querySelector('input').onchange = e=>{ s.beforeCard=e.target.checked; dirty=true; bindStarToUi(); };
+      head.append(fl, document.createTextNode('×'), cn, pt, bc);
     }
     if (k==='enchant_next_attack') {
+      const fl = document.createElement('input'); fl.type='text'; fl.placeholder='限关键词(空=任意)'; fl.style.width='105px'; fl.value=s.filterName||'';
+      fl.onchange = ()=>{ s.filterName=fl.value; dirty=true; bindStarToUi(); };
       const cn = document.createElement('input'); cn.type='number'; cn.min=1; cn.max=10; cn.className='num-xs'; cn.value=s.count||1; cn.title='攻击次数';
       cn.onchange = ()=>{ s.count=Math.max(1,+cn.value||1); dirty=true; };
-      head.append(document.createTextNode('下'), cn, document.createTextNode('次 伤+'));
+      head.append(fl, document.createTextNode('下'), cn, document.createTextNode('次 伤+'));
     }
     if (k==='spend') {
       const sr = document.createElement('select');
@@ -360,7 +393,7 @@ function buildScalingPanel(s, k){
     sb.onchange=()=>{ e.scaleBuffId=+sb.value||6; dirty=true; bindStarToUi(); };
     row1.appendChild(sb);
   }
-  if (e.scaleSource==='keyword_play_count' || e.scaleSource==='deck_keyword_count') {
+  if (e.scaleSource==='keyword_play_count' || e.scaleSource==='unique_keyword_play_count' || e.scaleSource==='deck_keyword_count') {
     const sf=document.createElement('input'); sf.type='text'; sf.placeholder='关键词如：木灵/狂剑(空=全部)'; sf.style.width='145px'; sf.value=e.scaleFilter||'';
     sf.onchange=()=>{ e.scaleFilter=sf.value; dirty=true; bindStarToUi(); };
     row1.appendChild(sf);
@@ -397,7 +430,7 @@ function buildScalingPanel(s, k){
       sb2.onchange=()=>{ e.scaleBuffId2=+sb2.value||100; dirty=true; };
       row2.appendChild(sb2);
     }
-    if (e.scaleSource2==='keyword_play_count' || e.scaleSource2==='deck_keyword_count') {
+    if (e.scaleSource2==='keyword_play_count' || e.scaleSource2==='unique_keyword_play_count' || e.scaleSource2==='deck_keyword_count') {
       const sf2=document.createElement('input'); sf2.type='text'; sf2.style.width='120px'; sf2.placeholder='关键词'; sf2.value=e.scaleFilter2||'';
       sf2.onchange=()=>{ e.scaleFilter2=sf2.value; dirty=true; };
       row2.appendChild(sf2);
@@ -465,6 +498,16 @@ function buildScalingPanel(s, k){
       wrap.appendChild(dcr);
     }
   }
+  if (k==='def' || k==='buff') {
+    const rr = document.createElement('div'); rr.className='step-sub';
+    const rm = document.createElement('input'); rm.type='number'; rm.min=0; rm.className='num-xs'; rm.value=s.randomMax||0; rm.title='固定随机上限(0=无)';
+    rm.onchange = ()=>{ s.randomMax=Math.max(0,+rm.value||0); dirty=true; };
+    const rmf = document.createElement('input'); rmf.type='text'; rmf.style.width='165px'; rmf.style.fontFamily='Consolas,monospace';
+    rmf.placeholder='或动态上限公式如 3 + last_delta * 2'; rmf.value=(s.randomMaxExpr&&s.randomMaxExpr.formula)||'';
+    rmf.onchange = ()=>{ const v=rmf.value.trim(); s.randomMaxExpr = v ? { base:0, formula:v } : null; dirty=true; };
+    rr.append(document.createTextNode('随机上限：固定'), rm, document.createTextNode('或公式'), rmf);
+    wrap.appendChild(rr);
+  }
   return wrap;
 }
 
@@ -480,6 +523,11 @@ function buildConditionRow(c){
     sb.innerHTML=(c.kind==='wuxing_active'?'<option value="0">任意五行</option>':'')+buildBuffOptionsHtml(c.buffId||6);
     sb.onchange=()=>{ c.buffId=+sb.value||0; dirty=true; };
     row.appendChild(sb);
+    if (c.kind==='wuxing_active') {
+      const wx=document.createElement('input'); wx.type='text'; wx.placeholder='或多五行如 fire|earth'; wx.style.width='115px'; wx.value=c.textArg||'';
+      wx.onchange=()=>{ c.textArg=wx.value; dirty=true; };
+      row.appendChild(wx);
+    }
   }
   if (c.kind==='self_stat_cmp'||c.kind==='enemy_stat_cmp') {
     const st=document.createElement('select');
@@ -489,13 +537,18 @@ function buildConditionRow(c){
   }
   if (c.kind==='neighbor_name') {
     const dir=document.createElement('select');
-    dir.innerHTML=`<option value="prev" ${c.stat==='prev'?'selected':''}>上一格</option><option value="next" ${c.stat==='next'?'selected':''}>下一格</option><option value="either" ${c.stat==='either'?'selected':''}>相邻任意一格</option>`;
+    dir.innerHTML=`<option value="prev" ${c.stat==='prev'?'selected':''}>上一格</option><option value="next" ${c.stat==='next'?'selected':''}>下一格</option><option value="either" ${c.stat==='either'?'selected':''}>相邻任意一格</option><option value="skipped" ${c.stat==='skipped'?'selected':''}>刚跳过的牌</option>`;
     dir.onchange=()=>{ c.stat=dir.value; dirty=true; };
     const kw=document.createElement('input'); kw.type='text'; kw.placeholder='含关键词'; kw.style.width='100px'; kw.value=c.textArg||'';
     kw.onchange=()=>{ c.textArg=kw.value; dirty=true; };
     row.append(dir, kw);
   }
-  if (['self_buff_cmp','enemy_buff_cmp','self_stat_cmp','enemy_stat_cmp','last_delta_cmp','slot_index_cmp','turn_cmp'].includes(c.kind)) {
+  if (c.kind==='formula_cmp') {
+    const fm=document.createElement('input'); fm.type='text'; fm.placeholder='公式如 self_xingli * 4 - enemy_hp'; fm.style.width='175px'; fm.style.fontFamily='Consolas,monospace'; fm.value=c.textArg||'';
+    fm.onchange=()=>{ c.textArg=fm.value; dirty=true; };
+    row.appendChild(fm);
+  }
+  if (['self_buff_cmp','enemy_buff_cmp','self_stat_cmp','enemy_stat_cmp','last_delta_cmp','slot_index_cmp','turn_cmp','formula_cmp'].includes(c.kind)) {
     const op=document.createElement('select');
     op.innerHTML=['>=','>','==','<=','<'].map(o=>`<option value="${o}" ${c.op===o?'selected':''}>${o}</option>`).join('');
     op.onchange=()=>{ c.op=op.value; dirty=true; };
@@ -554,11 +607,11 @@ function renderTriggers(p){
     st.onchange = ()=>{ tr.timing=st.value; dirty=true; bindStarToUi(); };
     hd.appendChild(st);
 
-    if (isCardT) {
+    if (isCardT || tr.timing==='on_gain' || tr.timing==='enemy_on_gain') {
       const fl = document.createElement('input'); fl.type='text'; fl.style.width='145px';
-      fl.placeholder='关键词如：猫/狂剑(空=任意)'; fl.value=tr.filterName||'';
+      fl.placeholder = (tr.timing==='on_gain'||tr.timing==='enemy_on_gain') ? '如 buff:6 / anima|buff:3' : '关键词如：猫/狂剑/耗生命/耗尽灵气'; fl.value=tr.filterName||'';
       fl.onchange = ()=>{ tr.filterName=fl.value; dirty=true; };
-      hd.append(document.createTextNode('牌名含'), fl);
+      hd.append(document.createTextNode((tr.timing==='on_gain'||tr.timing==='enemy_on_gain')?'获得':'牌名含'), fl);
     }
     if (tr.timing==='on_def_loss') {
       const th = document.createElement('input'); th.type='number'; th.min=1; th.max=999; th.className='num-xs'; th.value=tr.threshold||1; th.title='每累计失去N防触发1次';
@@ -635,8 +688,17 @@ function renderCostWaives(p){
     const st=document.createElement('select');
     st.innerHTML=[['anima','不消耗灵气'],['hp','不消耗生命'],['card_consume','不消耗/不耗尽此牌'],['all_costs','不耗灵气与生命']].map(([v,l])=>`<option value="${v}" ${cw.waiveTarget===v?'selected':''}>${l}</option>`).join('');
     st.onchange=()=>{ cw.waiveTarget=st.value; dirty=true; };
+    const red = document.createElement('input'); red.type='text'; red.style.width='155px'; red.style.fontFamily='Consolas,monospace';
+    red.placeholder='按量减耗公式(空=全免)'; red.value=(cw.reduceAmount && (cw.reduceAmount.formula || (cw.reduceAmount.base>0?String(cw.reduceAmount.base):'')))||'';
+    red.onchange = ()=>{
+      const v=red.value.trim();
+      if (!v) cw.reduceAmount = null;
+      else if (/^\d+$/.test(v)) cw.reduceAmount = { base:parseInt(v,10) };
+      else cw.reduceAmount = { base:0, formula:v };
+      dirty=true;
+    };
     const del=document.createElement('button'); del.className='xs danger'; del.textContent='×'; del.onclick=()=>{ p.costWaives.splice(idx,1); dirty=true; bindStarToUi(); };
-    hd.append(document.createTextNode('免耗目标：'), st, Object.assign(document.createElement('div'),{className:'spacer'}), del);
+    hd.append(document.createTextNode('免/减耗：'), st, red, Object.assign(document.createElement('div'),{className:'spacer'}), del);
     d.append(hd, buildConditionRow(cw.condition));
     el.appendChild(d);
   });

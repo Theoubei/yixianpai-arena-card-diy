@@ -96,6 +96,10 @@ namespace ArenaCardDiy.Core
             if (rule == null) return "";
             string cond = FormatCondition(rule.Condition);
             string target = EffectCatalog.WaiveTargetDisplay(rule.WaiveTarget);
+            if (rule.ReduceAmount != null && (rule.ReduceAmount.HasScaling || rule.ReduceAmount.Base > 0))
+            {
+                return cond + "时此牌少耗" + FormatValue(rule.ReduceAmount, 0) + target;
+            }
             return cond + "时此牌不消耗" + target;
         }
 
@@ -266,8 +270,22 @@ namespace ArenaCardDiy.Core
                 string head = step.Timing == EffectCatalog.TrigOnDefLoss
                     ? ("每失去" + FormatValue(step.Amount, 0) + "防就")
                     : (EffectCatalog.TimingDisplay(step.Timing, step.FilterName) + "：");
+                string cap = step.MaxTriggers > 0 ? ("（最多" + N(step.MaxTriggers) + "次）") : "";
                 string dur = step.DurationTurns > 0 ? ("，持续" + N(step.DurationTurns) + "回合") : "";
-                return head + body + dur;
+                return head + body + cap + dur;
+            }
+            if (k == EffectCatalog.ActDamageReduce)
+            {
+                string who = step.Target == EffectCatalog.TargetEnemy ? "敌方" : "";
+                return who + "下" + N(step.Count) + "次受到的攻击或伤害减" + FormatValue(step.Amount, 0) + "（最低为1）";
+            }
+            if (k == EffectCatalog.ActActivateNextWuXing)
+            {
+                return "激活后1格牌的五行";
+            }
+            if (k == EffectCatalog.ActActivateUnattackedWuXing)
+            {
+                return "激活本场未攻击牌所属五行（每种限1次）";
             }
 
             string val = FormatValue(step.Amount, step.RandomMax);
@@ -420,7 +438,12 @@ namespace ArenaCardDiy.Core
                     return who + pName + "效果降低" + N(-step.Amount.Base) + "%";
                 return who + pName + "效果提升" + val + "%";
             }
-            if (k == EffectCatalog.ActAddXingWei) return "当前格变为[星位]";
+            if (k == EffectCatalog.ActAddXingWei)
+            {
+                if (step.Scope == "next") return "后1格变为[星位]";
+                if (step.Scope == "prev") return "前1格变为[星位]";
+                return "当前格变为[星位]";
+            }
             if (k == EffectCatalog.ActUpgradeDeckCard) return "本场临时升级" + val + "张牌";
             return "";
         }
@@ -483,7 +506,7 @@ namespace ArenaCardDiy.Core
             if (k == EffectCatalog.CondTurnCmp) return notPrefix + "若回合数" + cond.Op + N(cond.Threshold);
             if (k == EffectCatalog.CondNeighborName)
             {
-                string dir = cond.Stat == "next" ? "下一格" : (cond.Stat == "either" ? "相邻格" : "上一格");
+                string dir = cond.Stat == "next" ? "下一格" : (cond.Stat == "either" ? "相邻格" : (cond.Stat == "skipped" ? "跳过的牌" : "上一格"));
                 return (cond.Negate ? "若" + dir + "不含" : "若" + dir + "含") + "「" + (cond.TextArg ?? "") + "」";
             }
             if (k == EffectCatalog.CondWounded) return cond.Negate ? "未[击伤]" : "[击伤]";
@@ -491,8 +514,14 @@ namespace ArenaCardDiy.Core
                 return notPrefix + "若消耗/变动值" + cond.Op + N(cond.Threshold);
             if (k == EffectCatalog.CondWuXingActive)
             {
-                string elem = cond.BuffId > 0 ? EffectCatalog.GetBuffDisplayName(cond.BuffId) : "任意五行";
+                string elem = !string.IsNullOrEmpty(cond.TextArg)
+                    ? cond.TextArg
+                    : (cond.BuffId > 0 ? EffectCatalog.GetBuffDisplayName(cond.BuffId) : "任意五行");
                 return (cond.Negate ? "未" : "若已") + "[" + elem + "]";
+            }
+            if (k == EffectCatalog.CondFormulaCmp)
+            {
+                return notPrefix + "若(" + (cond.TextArg ?? "") + ")" + cond.Op + N(cond.Threshold);
             }
             if (k == EffectCatalog.CondSelfBuffCmp)
                 return notPrefix + "若自身[" + EffectCatalog.GetBuffDisplayName(cond.BuffId) + "]" + cond.Op + N(cond.Threshold);

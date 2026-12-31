@@ -15,7 +15,8 @@ const STEP_KINDS = [
   ['attack','⚔ 攻击'],['def','🛡 加防'],['anima','💧 灵气'],['buff','✨ 增减/加至Buff'],
   ['heal','❤ 恢复生命'],['direct_damage','🩸 失去生命/造伤'],['lose_hp_max_hp','🔥 减生命及上限'],['max_hp','♥ 生命上限'],
   ['tipo','💪 体魄'],['max_tipo','体魄上限'],['growth','🌱 本牌成长'],
-  ['card_atk_mod','⚡ 本牌攻修正/转化'],['stat_alias','💧 属性视为Buff'],['cost_sub','🌿 耗灵改耗资源'],['add_trigger','⏱ 限时/持续触发'],
+  ['card_atk_mod','⚡ 本牌攻修正/转化'],['stat_alias','💧 属性视为Buff'],['cost_sub','🌿 耗灵改耗资源'],['add_trigger','⏱ 限时/限次触发'],
+  ['damage_reduce','🛡 减伤次数盾'],['activate_next_wuxing','🌊 激活后格五行'],['activate_unattacked_wuxing','🥁 激活未攻五行'],
   ['jump_slot','⏩ 跳至指定/上下张'],['skip_turn','🧊 无法行动(停回合)'],['skip_next_card','跳过下N张牌'],
   ['action_again','⚡ 再次行动'],['action_again_cap','🐉 再动上限+N'],
   ['transfer_buff','🔄 转移Buff/负面'],['halve_debuffs','✂ 负面减半'],['cleanse_debuff','清除负面'],['remove_buff','移除指定Buff'],
@@ -28,6 +29,7 @@ const STEP_KINDS = [
 const SCALE_SOURCES = [
   ['none','无动态缩放'],
   ['keyword_play_count','🔥 本场用过「关键词」牌次数'],
+  ['unique_keyword_play_count','🔖 本场用过不同「关键词」种数'],
   ['deck_keyword_count','📚 卡组中含「关键词」牌数'],
   ['growth','🌱 本牌[成长]值'],
   ['play_count','本牌已打出次数'],
@@ -68,7 +70,8 @@ const COND_KINDS = [
   ['slot_odd','奇数格 (1/3/5/7)'],['slot_even','偶数格 (2/4/6/8)'],['slot_index_cmp','格号比较 (1..8)'],
   ['turn_cmp','回合数比较'],['neighbor_name','相邻牌含关键词'],['wounded','击伤（造成掉血）'],
   ['wuxing_active','已激活五行'],['self_buff_cmp','自身 Buff/负面 比较'],['enemy_buff_cmp','敌方 Buff/负面 比较'],
-  ['self_stat_cmp','自身属性比较'],['enemy_stat_cmp','敌方属性比较'],['last_delta_cmp','上次变动值比较'],['gua_chance','概率%（卦象必成）']
+  ['self_stat_cmp','自身属性比较'],['enemy_stat_cmp','敌方属性比较'],['last_delta_cmp','上次变动值比较'],['gua_chance','概率%（卦象必成）'],
+  ['formula_cmp','🧮 公式比较']
 ];
 
 const TRIG_TIMINGS = [
@@ -77,17 +80,26 @@ const TRIG_TIMINGS = [
   ['enemy_before_card','敌方使用指定/任意牌时'],
   ['enemy_after_card','敌方使用指定/任意牌后'],
   ['turn_start','每回合开始时'],
+  ['turn_start_after_def','每回合开始时（防减半后）'],
   ['turn_end','每回合结束时'],
   ['on_hit','每次受伤（掉血）时'],
   ['on_wound','每次击伤敌方时'],
-  ['on_def_loss','失去防御时（可设每失N防）']
+  ['before_attacked','⚔ 被攻击前（先手反击）'],
+  ['on_def_loss','失去防御时（可设每失N防）'],
+  ['on_gain','✨ 自身获得灵气/指定Buff时'],
+  ['enemy_on_gain','🎯 敌方获得灵气/指定Buff时']
 ];
 
 const FORMULA_CHIPS = [
   ['kuangjian','用过狂剑'],['played_cards','已用牌数'],['growth','成长值'],
   ['enemy_neishang','敌内伤'],['enemy_debuff','敌全负面'],['enemy_debuff_types','敌负面种'],
   ['self_debuff','己全负面'],['both_debuff','双负面'],['self_tipo','己体魄'],
-  ['self_buff(645)','木刺'],['enemy_buff(590)','内伤多触发'],['slot','格号'],['turn','回合']
+  ['self_jiagong','加攻'],['self_yunhai','云海'],['self_shuishi','水势'],['self_shenfa','身法'],
+  ['self_lianyun','连云数'],['add_hp_count','累计回血'],['turn_def_lost','回合失防'],['gained_shenfa','累计身法'],
+  ['self_buff(645)','木刺'],['enemy_buff(590)','内伤多触发'],['slot','格号'],['turn','回合'],
+  ['unique_lingjian','灵剑种数'],['last_card_attacked','上牌攻过'],['enemy_last_card_attacked','敌上牌攻过'],
+  ['recent_unattacked_2','近2牌未攻'],['turn_attacks','本回攻击数'],['turn_plays','本回出牌数'],
+  ['prev_turn_def_gained','上回加防'],['enchant_gap','附魔间隔']
 ];
 
 const TEMPLATES = [

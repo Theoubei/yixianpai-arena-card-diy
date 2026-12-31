@@ -33,6 +33,7 @@ namespace ArenaCardDiy.Game
     {
         public const string CardDiyModId = "com.cuanbei.carddiy";
         public const string CardDiyLibraryKey = "libraryJson";
+        const string LocalLibraryFileName = "arena_playable_library.json";
         const int InGameArtMaxDim = 256;
         const int MaxInGameCacheEntries = 48;
 
@@ -358,6 +359,43 @@ namespace ArenaCardDiy.Game
                 DisposeInGameArtCache();
             }
             return ok;
+        }
+
+        public bool TrySaveLocalLibraryFile(string json, out string error)
+        {
+            error = null;
+            try
+            {
+                string dir = DiyFileStorage.ResolveRootDirectory(ExportFolderName);
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                string fullPath = Path.Combine(dir, LocalLibraryFileName);
+                File.WriteAllText(fullPath, json ?? "", System.Text.Encoding.UTF8);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        public bool TryLoadLocalLibraryFile(out string json)
+        {
+            json = null;
+            try
+            {
+                string dir = DiyFileStorage.ResolveRootDirectory(ExportFolderName);
+                string fullPath = Path.Combine(dir, LocalLibraryFileName);
+                if (!File.Exists(fullPath)) return false;
+                string text = File.ReadAllText(fullPath, System.Text.Encoding.UTF8);
+                if (string.IsNullOrEmpty(text) || text.Trim().Length == 0) return false;
+                json = text;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         public bool ExportJsonToCardDiyFolder(string fileName, string json, out string savedPath, out string error)

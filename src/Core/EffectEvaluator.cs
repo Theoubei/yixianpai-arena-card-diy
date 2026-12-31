@@ -28,13 +28,22 @@ namespace ArenaCardDiy.Core
         int GetSlotIndex(); // 1..8（0 表示未知/非牌槽触发）
         int GetTurnNumber(); // 1 起算
         string GetNeighborCardName(bool next);
+        bool MatchesNeighbor(bool next, string keyword);
+        string GetLastSkippedCardName();
         bool IsWuXingActive(int buffId);
         bool HasWoundedThisCard();
         int GetLastDelta();
         int GetGrowthValue();
         int GetPlayCount();
         int GetKeywordPlayedCount(bool enemy, string filterName);
+        int GetUniqueKeywordPlayedCount(bool enemy, string filterName);
         int GetDeckKeywordCount(bool enemy, string filterName);
+        int GetLastPlayedCardAttacked(bool enemy);
+        int GetRecentUnattackedCount(bool enemy, int lookback);
+        int GetTurnAttackCount(bool enemy);
+        int GetTurnPlayCount(bool enemy);
+        int GetPrevTurnDefGained(bool enemy);
+        int GetEnchantGap();
         int RollRandomPercent(bool useGuaXiang);
         int RollRandomRange(int minInclusive, int maxInclusive);
     }
@@ -50,6 +59,7 @@ namespace ArenaCardDiy.Core
         public int Count;
         public int BuffId;
         public bool IgnoreDef;
+        public bool NoOverflowDef;
         public int QiShiMult = 1;
         public int JianYiMult = 1;
         public string Mode;
@@ -63,7 +73,7 @@ namespace ArenaCardDiy.Core
     /// </summary>
     public interface IBattleEffectSink
     {
-        void ApplyDef(bool enemy, int delta);
+        int ApplyDef(bool enemy, int delta);
         void ApplyAnima(bool enemy, int delta);
         void ApplyHeal(bool enemy, int amount);
         void ApplyDirectDamage(bool enemy, int amount);
@@ -73,6 +83,7 @@ namespace ArenaCardDiy.Core
         void ApplyTiPo(bool enemy, int delta);
         void ApplyMaxTiPo(bool enemy, int delta);
         void ModifyBuff(bool enemy, int buffId, int delta);
+        int ModifyBuffNoOverflowDef(bool enemy, int buffId, int delta);
         void RemoveBuff(bool enemy, int buffId);
         int TransferBuff(bool toEnemy, string mode, int buffId, int amount);
         int CleanseDebuff(bool enemy, int count);
@@ -80,20 +91,23 @@ namespace ArenaCardDiy.Core
         int SpendResource(string resource, int buffId, int amount, bool exact);
         void SetLastDelta(int delta);
         void AddGrowth(int delta);
-        void RegisterEnchantNext(string filterName, int count, bool passThroughLianBeng, List<EffectStep> steps);
-        void RegisterEnchantNextAttack(int count, int bonusDamage, bool ignoreDef, int qiShiMult, int jianYiMult, List<EffectStep> onHitSteps);
+        void RegisterEnchantNext(string filterName, int count, bool passThroughLianBeng, bool beforeCard, List<EffectStep> steps);
+        void RegisterEnchantNextAttack(int count, int bonusDamage, bool ignoreDef, int qiShiMult, int jianYiMult, string filterName, bool passThroughLianBeng, ValueExpr bonusExpr, List<EffectStep> onHitSteps);
         void RegisterStatAlias(bool enemy, string sourceStat, int targetBuffId, int durationTurns);
         void RegisterCostSub(string filterName, string resource, int buffId, int costAmount, int durationTurns);
-        void RegisterTimedTrigger(string timing, string filterName, int threshold, int durationTurns, List<EffectStep> steps);
+        void RegisterTimedTrigger(string timing, string filterName, int threshold, int durationTurns, int maxTriggers, int seedDelta, string sharedKey, List<EffectStep> steps);
+        void RegisterDamageReduce(bool enemy, int charges, int reduceAmount, int durationTurns);
+        void ActivateNextWuXing();
+        int ActivateUnattackedWuXing();
         void GrantActionAgain();
         void ModifyActionAgainCap(bool enemy, int delta, bool turnOnly);
         void SkipTurn(bool enemy, int turns);
-        void SkipNextCard(bool enemy, int count);
+        int SkipNextCard(bool enemy, int count);
         void JumpToSlot(bool enemy, string mode, int slotOrCount, string filterName);
         void ReversePlayOrder(bool enemy);
         void SwapCards(bool enemy, string mode, int gridA, int gridB);
         void AddDebuffPotency(bool enemy, string debuffKind, int deltaPct);
-        void AddXingWei();
+        void AddXingWei(string mode);
         void UpgradeDeckCard(int count);
     }
 
@@ -239,13 +253,13 @@ namespace ArenaCardDiy.Core
                     return growthOp;
                 }
 
-                // 6. 下张牌 / 下张含关键词牌附魔效果（支持崩拳·连顺延传导）
+                // 6. 下张牌 / 下张含关键词牌附魔效果（支持崩拳·连顺延传导与出牌前/后时机）
                 if (step.Kind == EffectCatalog.ActEnchantNext)
                 {
                     int charges = step.Count < 1 ? 1 : step.Count;
                     if (sink != null && step.ThenSteps.Count > 0)
                     {
-                        sink.RegisterEnchantNext(step.FilterName ?? "", charges, step.PassThroughLianBeng, step.ThenSteps);
+                        sink.RegisterEnchantNext(step.FilterName ?? "", charges, step.PassThroughLianBeng, step.BeforeCard, step.ThenSteps);
                     }
                     var encOp = new ResolvedBattleOp();
                     encOp.Kind = EffectCatalog.ActEnchantNext;
@@ -256,11 +270,16 @@ namespace ArenaCardDiy.Core
                     return encOp;
                 }
 
-                // 7. 下一次攻击附带效果（额外伤害 / 无视防御 / 多倍气势剑意 / 攻击结算后追加积木）
+                // 7. 下一次攻击附带效果（额外伤害 / 无视防御 / 多倍气势剑意 / 关键词动态攻 / 攻击结算后追加积木）
                 if (step.Kind == EffectCatalog.ActEnchantNextAttack)
                 {
                     int charges = step.Count < 1 ? 1 : step.Count;
-                    int bonusDmg = EffectEvaluator.EvaluateValue(step.Amount, state, sink);
+                    int bonusDmg = (step.Amount != null && step.Amount.HasScaling && !string.IsNullOrEmpty(step.FilterName))
+                        ? 0
+                        : EffectEvaluator.EvaluateValue(step.Amount, state, sink);
+                    ValueExpr dynExpr = (step.Amount != null && step.Amount.HasScaling && !string.IsNullOrEmpty(step.FilterName))
+                        ? step.Amount.Clone()
+                        : null;
                     if (sink != null)
                     {
                         sink.RegisterEnchantNextAttack(
@@ -269,6 +288,9 @@ namespace ArenaCardDiy.Core
                             step.IgnoreDef,
                             step.QiShiMult < 1 ? 1 : step.QiShiMult,
                             step.JianYiMult < 1 ? 1 : step.JianYiMult,
+                            step.FilterName ?? "",
+                            step.PassThroughLianBeng,
+                            dynExpr,
                             step.ThenSteps);
                     }
                     var encAtkOp = new ResolvedBattleOp();
@@ -279,6 +301,7 @@ namespace ArenaCardDiy.Core
                     encAtkOp.IgnoreDef = step.IgnoreDef;
                     encAtkOp.QiShiMult = step.QiShiMult;
                     encAtkOp.JianYiMult = step.JianYiMult;
+                    encAtkOp.FilterName = step.FilterName ?? "";
                     _emittedOps++;
                     return encAtkOp;
                 }
@@ -342,24 +365,72 @@ namespace ArenaCardDiy.Core
                     return subOp;
                 }
 
-                // 11. 条件/限时挂起触发器（如「土灵：每失去3防就造成1伤害，持续4回合」）
+                // 11. 条件/限时/限次挂起触发器（如「每失去3防造成1伤害」「对方下张牌后失去X生命」「下次加灵气或星力后再动」）
                 if (step.Kind == EffectCatalog.ActAddTrigger)
                 {
-                    int thr = EffectEvaluator.EvaluateValue(step.Amount, state, sink);
-                    if (thr < 1) thr = 1;
+                    int rawVal = EffectEvaluator.EvaluateValue(step.Amount, state, sink);
+                    bool isDefLoss = step.Timing == EffectCatalog.TrigOnDefLoss;
+                    int thr = isDefLoss ? (rawVal < 1 ? 1 : rawVal) : 1;
+                    int seedDelta = isDefLoss ? 0 : (rawVal < 0 ? 0 : rawVal);
                     if (sink != null && step.ThenSteps.Count > 0)
                     {
-                        sink.RegisterTimedTrigger(step.Timing, step.FilterName ?? "", thr, step.DurationTurns, step.ThenSteps);
+                        sink.RegisterTimedTrigger(step.Timing, step.FilterName ?? "", thr, step.DurationTurns, step.MaxTriggers, seedDelta, step.SharedKey ?? "", step.ThenSteps);
                     }
                     var trigOp = new ResolvedBattleOp();
                     trigOp.Kind = EffectCatalog.ActAddTrigger;
                     trigOp.TargetEnemy = false;
-                    trigOp.Value = thr;
+                    trigOp.Value = isDefLoss ? thr : seedDelta;
                     trigOp.Count = step.DurationTurns;
                     trigOp.Mode = step.Timing;
                     trigOp.FilterName = step.FilterName ?? "";
                     _emittedOps++;
                     return trigOp;
+                }
+
+                // 12. 减伤次数盾（下 N 次受到的攻击或伤害减少 X，最低为 1）
+                if (step.Kind == EffectCatalog.ActDamageReduce)
+                {
+                    bool enemy = step.Target == EffectCatalog.TargetEnemy;
+                    int charges = step.Count < 1 ? 1 : step.Count;
+                    int reduceAmt = EffectEvaluator.EvaluateValue(step.Amount, state, sink);
+                    if (reduceAmt > 0 && sink != null)
+                    {
+                        sink.RegisterDamageReduce(enemy, charges, reduceAmt, step.DurationTurns);
+                    }
+                    var drOp = new ResolvedBattleOp();
+                    drOp.Kind = EffectCatalog.ActDamageReduce;
+                    drOp.TargetEnemy = enemy;
+                    drOp.Value = reduceAmt;
+                    drOp.Count = charges;
+                    _emittedOps++;
+                    return drOp;
+                }
+
+                // 13. 激活后 1 格牌的五行
+                if (step.Kind == EffectCatalog.ActActivateNextWuXing)
+                {
+                    if (sink != null) sink.ActivateNextWuXing();
+                    var nwOp = new ResolvedBattleOp();
+                    nwOp.Kind = EffectCatalog.ActActivateNextWuXing;
+                    nwOp.TargetEnemy = false;
+                    nwOp.Value = 1;
+                    nwOp.Count = 1;
+                    _emittedOps++;
+                    return nwOp;
+                }
+
+                // 14. 激活本场自身用过且未攻击牌所属五行（每种限 1 次），并将本次激活种数写入 LastDelta
+                if (step.Kind == EffectCatalog.ActActivateUnattackedWuXing)
+                {
+                    int activated = sink != null ? sink.ActivateUnattackedWuXing() : 0;
+                    if (sink != null) sink.SetLastDelta(activated > 0 ? activated : 0);
+                    var uwOp = new ResolvedBattleOp();
+                    uwOp.Kind = EffectCatalog.ActActivateUnattackedWuXing;
+                    uwOp.TargetEnemy = false;
+                    uwOp.Value = activated;
+                    uwOp.Count = 1;
+                    _emittedOps++;
+                    return uwOp;
                 }
 
                 ResolvedBattleOp op = EffectEvaluator.ResolveLeafStep(step, state, sink);
@@ -498,20 +569,20 @@ namespace ArenaCardDiy.Core
             {
                 string kw = cond.TextArg ?? "";
                 if (string.IsNullOrEmpty(kw)) return false;
+                if (cond.Stat == "skipped")
+                {
+                    string sn = state.GetLastSkippedCardName() ?? "";
+                    return sn.IndexOf(kw, StringComparison.Ordinal) >= 0;
+                }
                 if (cond.Stat == "next")
                 {
-                    string nn = state.GetNeighborCardName(true) ?? "";
-                    return nn.IndexOf(kw, StringComparison.Ordinal) >= 0;
+                    return state.MatchesNeighbor(true, kw);
                 }
                 if (cond.Stat == "either")
                 {
-                    string pn = state.GetNeighborCardName(false) ?? "";
-                    string nn = state.GetNeighborCardName(true) ?? "";
-                    return pn.IndexOf(kw, StringComparison.Ordinal) >= 0
-                        || nn.IndexOf(kw, StringComparison.Ordinal) >= 0;
+                    return state.MatchesNeighbor(false, kw) || state.MatchesNeighbor(true, kw);
                 }
-                string prevName = state.GetNeighborCardName(false) ?? "";
-                return prevName.IndexOf(kw, StringComparison.Ordinal) >= 0;
+                return state.MatchesNeighbor(false, kw);
             }
             if (k == EffectCatalog.CondWounded) return state.HasWoundedThisCard();
             if (k == EffectCatalog.CondLastDeltaCmp)
@@ -520,8 +591,25 @@ namespace ArenaCardDiy.Core
             }
             if (k == EffectCatalog.CondWuXingActive)
             {
+                if (!string.IsNullOrEmpty(cond.TextArg))
+                {
+                    if (cond.BuffId > 0 && state.IsWuXingActive(cond.BuffId)) return true;
+                    string[] parts = cond.TextArg.Split(new char[] { '|', ',' });
+                    for (int i = 0; i < parts.Length; i++)
+                    {
+                        int id = ParseWuXingToken(parts[i]);
+                        if (id > 0 && state.IsWuXingActive(id)) return true;
+                    }
+                    return false;
+                }
                 if (cond.BuffId <= 0) return state.GetWuXingActiveCount() > 0;
                 return state.IsWuXingActive(cond.BuffId);
+            }
+            if (k == EffectCatalog.CondFormulaCmp)
+            {
+                int fv;
+                if (!FormulaEvaluator.TryEvaluate(cond.TextArg, state, out fv)) return false;
+                return Compare(fv, cond.Op, cond.Threshold);
             }
             if (k == EffectCatalog.CondSelfBuffCmp)
             {
@@ -554,12 +642,18 @@ namespace ArenaCardDiy.Core
             bool enemy = step.Target == EffectCatalog.TargetEnemy;
             int val = EvaluateValue(step.Amount, state, consumeSink);
 
-            if ((k == EffectCatalog.ActAttack || k == EffectCatalog.ActDef)
-                && step.RandomMax > val
+            if ((k == EffectCatalog.ActAttack || k == EffectCatalog.ActDef || k == EffectCatalog.ActBuff)
                 && (step.Amount == null || !step.Amount.HasScaling)
                 && state != null)
             {
-                val = state.RollRandomRange(val, step.RandomMax);
+                int rMax = (step.RandomMaxExpr != null && (step.RandomMaxExpr.HasScaling || step.RandomMaxExpr.Base > 0))
+                    ? EvaluateValue(step.RandomMaxExpr, state, null)
+                    : step.RandomMax;
+                if (rMax > val)
+                {
+                    val = state.RollRandomRange(val, rMax);
+                    if (consumeSink != null) consumeSink.SetLastDelta(val);
+                }
             }
 
             if (k == EffectCatalog.ActBuff && step.RaiseTo)
@@ -583,11 +677,12 @@ namespace ArenaCardDiy.Core
             op.Count = count;
             op.BuffId = step.BuffId;
             op.IgnoreDef = step.IgnoreDef;
+            op.NoOverflowDef = step.NoOverflowDef;
             op.QiShiMult = step.QiShiMult < 1 ? 1 : step.QiShiMult;
             op.JianYiMult = step.JianYiMult < 1 ? 1 : step.JianYiMult;
             if (k == EffectCatalog.ActTransferBuff) op.Mode = step.TransferMode;
             else if (k == EffectCatalog.ActDebuffPotency) op.Mode = step.PotencyTarget;
-            else if (k == EffectCatalog.ActActionAgainCap || k == EffectCatalog.ActDirectDamage) op.Mode = step.Scope;
+            else if (k == EffectCatalog.ActActionAgainCap || k == EffectCatalog.ActDirectDamage || k == EffectCatalog.ActAddXingWei) op.Mode = step.Scope;
             else if (k == EffectCatalog.ActSwapCards)
             {
                 op.Mode = step.SwapMode;
@@ -613,7 +708,11 @@ namespace ArenaCardDiy.Core
 
             if (k == EffectCatalog.ActDef)
             {
-                if (op.Value != 0) sink.ApplyDef(op.TargetEnemy, op.Value);
+                if (op.Value != 0)
+                {
+                    int actual = sink.ApplyDef(op.TargetEnemy, op.Value);
+                    if (op.Value > 0) sink.SetLastDelta(actual > 0 ? actual : 0);
+                }
             }
             else if (k == EffectCatalog.ActAnima)
             {
@@ -657,7 +756,17 @@ namespace ArenaCardDiy.Core
             }
             else if (k == EffectCatalog.ActBuff)
             {
-                if (op.Value != 0 && op.BuffId > 0) sink.ModifyBuff(op.TargetEnemy, op.BuffId, op.Value);
+                if (op.NoOverflowDef)
+                {
+                    int over = (op.Value > 0 && op.BuffId > 0)
+                        ? sink.ModifyBuffNoOverflowDef(op.TargetEnemy, op.BuffId, op.Value)
+                        : 0;
+                    sink.SetLastDelta(over > 0 ? over : 0);
+                }
+                else if (op.Value != 0 && op.BuffId > 0)
+                {
+                    sink.ModifyBuff(op.TargetEnemy, op.BuffId, op.Value);
+                }
             }
             else if (k == EffectCatalog.ActRemoveBuff)
             {
@@ -689,7 +798,8 @@ namespace ArenaCardDiy.Core
             else if (k == EffectCatalog.ActSkipNextCard)
             {
                 int skipCnt = op.Value <= 0 ? 1 : op.Value;
-                sink.SkipNextCard(op.TargetEnemy, skipCnt);
+                int skippedStar = sink.SkipNextCard(op.TargetEnemy, skipCnt);
+                if (skippedStar > 0) sink.SetLastDelta(skippedStar);
             }
             else if (k == EffectCatalog.ActJumpSlot)
             {
@@ -709,7 +819,7 @@ namespace ArenaCardDiy.Core
             }
             else if (k == EffectCatalog.ActAddXingWei)
             {
-                sink.AddXingWei();
+                sink.AddXingWei(op.Mode ?? "self");
             }
             else if (k == EffectCatalog.ActUpgradeDeckCard)
             {
@@ -824,6 +934,7 @@ namespace ArenaCardDiy.Core
             if (source == EffectCatalog.ScaleGrowth) return state.GetGrowthValue();
             if (source == EffectCatalog.ScalePlayCount) return state.GetPlayCount();
             if (source == EffectCatalog.ScaleKeywordPlayed) return state.GetKeywordPlayedCount(false, filter ?? "");
+            if (source == EffectCatalog.ScaleUniqueKeywordPlayed) return state.GetUniqueKeywordPlayedCount(false, filter ?? "");
             if (source == EffectCatalog.ScaleDeckKeyword) return state.GetDeckKeywordCount(false, filter ?? "");
             return 0;
         }
@@ -877,6 +988,18 @@ namespace ArenaCardDiy.Core
             long d = (long)a - (long)b;
             if (d < 0) d = -d;
             return ClampInt(d);
+        }
+
+        static int ParseWuXingToken(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return 0;
+            string t = raw.Trim().ToLowerInvariant();
+            if (t == "237" || t == "jin" || t == "metal" || t == "金" || t == "金灵") return EffectCatalog.BuffJiHuoJinLing;
+            if (t == "238" || t == "mu" || t == "wood" || t == "木" || t == "木灵") return EffectCatalog.BuffJiHuoMuLing;
+            if (t == "239" || t == "shui" || t == "water" || t == "水" || t == "水灵") return EffectCatalog.BuffJiHuoShuiLing;
+            if (t == "240" || t == "huo" || t == "fire" || t == "火" || t == "火灵") return EffectCatalog.BuffJiHuoHuoLing;
+            if (t == "241" || t == "tu" || t == "earth" || t == "土" || t == "土灵") return EffectCatalog.BuffJiHuoTuLing;
+            return 0;
         }
 
         static bool Compare(int lhs, string op, int rhs)

@@ -120,6 +120,11 @@ namespace ArenaCardDiy.Game
                     HandleDeleteBatch(c, body);
                     return;
                 }
+                if (isPost && path == "/api/card/enable-batch")
+                {
+                    HandleEnableBatch(c, body);
+                    return;
+                }
                 if (isPost && path == "/api/card/update")
                 {
                     HandleUpdateCard(c, body);
@@ -233,6 +238,38 @@ namespace ArenaCardDiy.Game
             int removed = _mod.Library.DeleteByVisualIds(ids);
             _mod.OnLibraryMutated(true);
             QueueStateWithMessage(c, true, "已批量删除 " + removed.ToString(CultureInfo.InvariantCulture) + " 张自定义卡牌");
+        }
+
+        void HandleEnableBatch(ClientConn c, string body)
+        {
+            Dictionary<string, object> obj;
+            string err;
+            if (!DiyCardJson.TryParseJsonObject(body, out obj, out err))
+            {
+                QueueSimpleResult(c, false, err);
+                return;
+            }
+            var ids = new List<string>();
+            object idsVal;
+            if (obj.TryGetValue("ids", out idsVal) && idsVal is List<object>)
+            {
+                var arr = (List<object>)idsVal;
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    var s = arr[i] as string;
+                    if (!string.IsNullOrEmpty(s)) ids.Add(s);
+                }
+            }
+            if (ids.Count == 0)
+            {
+                QueueSimpleResult(c, false, "未选择任何卡牌");
+                return;
+            }
+            bool enabled = GetBool(obj, "enabled", true);
+            int changed = _mod.Library.SetEnabledByVisualIds(ids, enabled);
+            _mod.OnLibraryMutated(true);
+            string verb = enabled ? "启用" : "停用";
+            QueueStateWithMessage(c, true, "已批量" + verb + " " + changed.ToString(CultureInfo.InvariantCulture) + " 张自定义卡牌");
         }
 
         void HandleSelectCard(ClientConn c, string body)
@@ -416,14 +453,16 @@ namespace ArenaCardDiy.Game
                 QueueSimpleResult(c, false, err);
                 return;
             }
-            PlayableJsonImportResult res = _mod.Library.ImportJson(json, false);
+            int added;
+            int updated;
+            PlayableJsonImportResult res = _mod.Library.ImportJsonWithMode(json, "merge", out added, out updated);
             if (!res.Ok)
             {
                 QueueSimpleResult(c, false, res.Error);
                 return;
             }
             _mod.OnLibraryMutated(true);
-            QueueStateWithMessage(c, true, "已从 " + Path.GetFileName(path) + " 导入 " + res.Cards.Count.ToString(CultureInfo.InvariantCulture) + " 张卡牌");
+            QueueStateWithMessage(c, true, "已从 " + Path.GetFileName(path) + " 智能导入：新增 " + added.ToString(CultureInfo.InvariantCulture) + " 张，合并更新 " + updated.ToString(CultureInfo.InvariantCulture) + " 张");
         }
 
         void HandleExportToCardDiyFolder(ClientConn c, string body)
@@ -478,14 +517,20 @@ namespace ArenaCardDiy.Game
             }
             string json = GetString(obj, "json", "");
             bool replace = GetBool(obj, "replace", false);
-            PlayableJsonImportResult res = _mod.Library.ImportJson(json, replace);
+            string mode = GetString(obj, "mode", replace ? "replace" : "merge");
+            int added;
+            int updated;
+            PlayableJsonImportResult res = _mod.Library.ImportJsonWithMode(json, mode, out added, out updated);
             if (!res.Ok)
             {
                 QueueSimpleResult(c, false, res.Error);
                 return;
             }
             _mod.OnLibraryMutated(true);
-            QueueStateWithMessage(c, true, "成功导入 " + res.Cards.Count.ToString(CultureInfo.InvariantCulture) + " 张卡牌");
+            string msg = mode == "merge"
+                ? ("智能导入完成：新增 " + added.ToString(CultureInfo.InvariantCulture) + " 张，合并更新 " + updated.ToString(CultureInfo.InvariantCulture) + " 张")
+                : ("成功导入 " + res.Cards.Count.ToString(CultureInfo.InvariantCulture) + " 张卡牌");
+            QueueStateWithMessage(c, true, msg);
         }
 
         void HandleUploadImage(ClientConn c, string body)
@@ -553,7 +598,7 @@ namespace ArenaCardDiy.Game
             sb.Append(",\"message\":");
             sb.Append(DiyCardJson.EscapeString(message ?? ""));
             sb.Append(",\"version\":");
-            sb.Append(DiyCardJson.EscapeString(_ctx != null ? _ctx.Version : "0.5.2"));
+            sb.Append(DiyCardJson.EscapeString(_ctx != null ? _ctx.Version : "0.7.1"));
             sb.Append(",\"selectedIndex\":");
             sb.Append(_mod.Library.SelectedIndex.ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"cards\":");

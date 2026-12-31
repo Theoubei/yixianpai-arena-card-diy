@@ -1,14 +1,14 @@
 {
   "id": "com.cuanbei.arenacarddiy",
   "name": "练习场自定义卡牌",
-  "version": "0.5.2",
+  "version": "0.7.1",
   "author": "Cuanbei",
-  "description": "在练习场（com.yx.arena）与卡牌 DIY 编辑器（com.cuanbei.carddiy >= 0.5.0）前置下，高自由度编排 1/2/3 级实战卡牌：支持两卡融合与梦境卡面、卡组/已用牌关键词计数、攻击修正与减生命及上限转化、加至N层、属性视为Buff/耗灵改耗资源/每失N防触发等限时持续规则，并采用统一风格局内状态浮标。",
+  "description": "在练习场（com.yx.arena）与卡牌 DIY 编辑器（com.cuanbei.carddiy >= 0.5.1）前置下，适配 2026-12-31 游戏更新（BattleBuffManager / CardExecutionContext / BattleCardInfo / 招式强化词缀防串扰），高自由度编排 1/2/3 级实战卡牌。",
   "sdkVersion": ">=1.0.0 <2.0.0",
   "sandboxOnly": true,
   "dependencies": [
     { "id": "com.yx.arena" },
-    { "id": "com.cuanbei.carddiy", "version": ">=0.5.0" }
+    { "id": "com.cuanbei.carddiy", "version": ">=0.5.1" }
   ],
   "loadAfter": [
     "com.yx.arena",
@@ -35,8 +35,8 @@
       "BattleCharacter.ModifyDef",
       "BattleCharacter.ModifyAnima",
       "BattleCharacter.ModifyMaxHp",
-      "BattleCharacter.HasBuff",
-      "BattleCharacter.GetBuffValue",
+      "BattleBuffManager.Has",
+      "BattleBuffManager.GetValue",
       "CardItem.LoadIcon",
       "CardItem.ApplyCardFace",
       "CardItem.RefreshDescription",

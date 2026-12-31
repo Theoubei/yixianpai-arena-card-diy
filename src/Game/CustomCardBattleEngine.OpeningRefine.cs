@@ -70,6 +70,11 @@ namespace ArenaCardDiy.Game
             if (h.Args != null && h.Args.Length >= 1)
             {
                 _firstMover = h.Args[0] as BattleCharacter;
+                TrackBattleChar(_firstMover);
+            }
+            if (h.Args != null && h.Args.Length >= 2)
+            {
+                TrackBattleChar(h.Args[1] as BattleCharacter);
             }
             _rng.State = (uint)(Time.frameCount * 2654435761L + 1337L);
             if (_rng.State == 0u) _rng.State = 1u;
@@ -82,7 +87,9 @@ namespace ArenaCardDiy.Game
             if (h.Args == null || h.Args.Length < 1) return;
             BattleCharacter owner = h.Args[0] as BattleCharacter;
             if (owner == null) return;
+            TrackBattleChar(owner);
             BattleCharacter opponent = ResolveOpponent(owner);
+            TrackBattleChar(opponent);
 
             try
             {
@@ -281,17 +288,28 @@ namespace ArenaCardDiy.Game
         {
             if (!ArenaDetector.IsInArena()) return true;
             CardActionBase action = h.Instance as CardActionBase;
-            if (action == null || action.cardConfig == null || h.Args == null || h.Args.Length < 2) return true;
+            if (action == null || action.cardConfig == null || h.Args == null || h.Args.Length < 1) return true;
+            BattleCharacter src;
+            BattleCharacter dst;
+            CardItem ctxItem;
+            BattleCardInfo ctxInfo;
+            if (!TryReadExecutionContext(h.Args[0], out src, out dst, out ctxItem, out ctxInfo)) return true;
             CardConfig cfg = action.cardConfig;
+
+            if (src == null || dst == null) return true;
+            TrackBattleChar(src);
+            TrackBattleChar(dst);
+
+            _checkAnimaBeforeOwner = src;
+            _checkAnimaBeforeVal = src.battleTempData != null ? src.battleTempData.anima : 0;
+
             bool isCustom = PlayableCard.IsCustomCardId(cfg.id);
             if (!isCustom && _activeCostSubs.Count == 0) return true;
 
-            BattleCharacter src = h.Args[0] as BattleCharacter;
-            BattleCharacter dst = h.Args[1] as BattleCharacter;
-            if (src == null || dst == null) return true;
-
             bool waiveAnima = false;
             bool waiveHp = false;
+            int reduceAnima = 0;
+            int reduceHp = 0;
             if (isCustom)
             {
                 PlayableCard card = _registry.FindByRuntimeCardId(cfg.id);
@@ -303,7 +321,8 @@ namespace ArenaCardDiy.Game
                     if (plan != null && plan.CostWaives.Count > 0)
                     {
                         int baseId = PlayableCard.ExtractBaseId(cfg.id);
-                        var adapter = new BattleEffectAdapter(this, src, dst, action, action.cardItem, null, baseId);
+                        CardItem ci = ctxItem ?? action.cardItem;
+                        var adapter = new BattleEffectAdapter(this, src, dst, action, ci, null, ctxInfo, baseId);
                         for (int i = 0; i < plan.CostWaives.Count; i++)
                         {
                             CostWaiveRule rule = plan.CostWaives[i];
@@ -315,10 +334,26 @@ namespace ArenaCardDiy.Game
                                 continue;
                             }
                             if (!EffectEvaluator.EvaluateCondition(rule.Condition, adapter)) continue;
-                            if (rule.WaiveTarget == EffectCatalog.WaiveAnima || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
-                                waiveAnima = true;
-                            if (rule.WaiveTarget == EffectCatalog.WaiveHp || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
-                                waiveHp = true;
+                            bool hasPartial = rule.ReduceAmount != null
+                                && (rule.ReduceAmount.HasScaling || rule.ReduceAmount.Base > 0);
+                            if (hasPartial)
+                            {
+                                int red = EffectEvaluator.EvaluateValue(rule.ReduceAmount, adapter, null);
+                                if (red > 0)
+                                {
+                                    if (rule.WaiveTarget == EffectCatalog.WaiveAnima || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
+                                        reduceAnima += red;
+                                    if (rule.WaiveTarget == EffectCatalog.WaiveHp || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
+                                        reduceHp += red;
+                                }
+                            }
+                            else
+                            {
+                                if (rule.WaiveTarget == EffectCatalog.WaiveAnima || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
+                                    waiveAnima = true;
+                                if (rule.WaiveTarget == EffectCatalog.WaiveHp || rule.WaiveTarget == EffectCatalog.WaiveAllCosts)
+                                    waiveHp = true;
+                            }
                         }
                     }
                 }
@@ -340,16 +375,24 @@ namespace ArenaCardDiy.Game
                 }
             }
 
-            if (!waiveAnima && !waiveHp) return true;
+            if (!waiveAnima && !waiveHp && reduceAnima <= 0 && reduceHp <= 0) return true;
 
             var pw = new PendingCostWaive();
             pw.Action = action;
             pw.Config = cfg;
-            if (waiveAnima && cfg.anima < 0)
+            if ((waiveAnima || reduceAnima > 0) && cfg.anima < 0)
             {
                 pw.TouchedAnima = true;
                 pw.SavedAnima = cfg.anima;
-                cfg.anima = 0;
+                if (waiveAnima)
+                {
+                    cfg.anima = 0;
+                }
+                else
+                {
+                    int nextAnima = cfg.anima + reduceAnima;
+                    cfg.anima = nextAnima > 0 ? 0 : nextAnima;
+                }
                 if (matchedSub != null)
                 {
                     pw.SubSrc = src;
@@ -358,11 +401,19 @@ namespace ArenaCardDiy.Game
                     pw.SubAmount = matchedSub.CostAmount;
                 }
             }
-            if (waiveHp && cfg.hpCost > 0)
+            if ((waiveHp || reduceHp > 0) && cfg.hpCost > 0)
             {
                 pw.TouchedHpCost = true;
                 pw.SavedHpCost = cfg.hpCost;
-                cfg.hpCost = 0;
+                if (waiveHp)
+                {
+                    cfg.hpCost = 0;
+                }
+                else
+                {
+                    int nextHp = cfg.hpCost - reduceHp;
+                    cfg.hpCost = nextHp < 0 ? 0 : nextHp;
+                }
             }
             if (pw.TouchedAnima || pw.TouchedHpCost)
             {
@@ -373,7 +424,6 @@ namespace ArenaCardDiy.Game
 
         void OnCheckAnimaPostfix(HookContext h)
         {
-            if (_pendingWaives.Count == 0) return;
             CardActionBase action = h.Instance as CardActionBase;
             bool animaPassed = false;
             if (h.Result is CardActionExecuteResult)
@@ -389,6 +439,17 @@ namespace ArenaCardDiy.Game
                 string rs = h.Result.ToString();
                 animaPassed = rs == "Succeed" || rs == "1";
             }
+
+            if (animaPassed && _checkAnimaBeforeOwner != null && _checkAnimaBeforeVal > 0
+                && _checkAnimaBeforeOwner.battleTempData != null
+                && _checkAnimaBeforeOwner.battleTempData.anima == 0)
+            {
+                _lastDepletedAnimaOwner = _checkAnimaBeforeOwner;
+            }
+            _checkAnimaBeforeOwner = null;
+            _checkAnimaBeforeVal = 0;
+
+            if (_pendingWaives.Count == 0) return;
 
             for (int i = _pendingWaives.Count - 1; i >= 0; i--)
             {
@@ -422,9 +483,9 @@ namespace ArenaCardDiy.Game
             if (c == null || need <= 0) return false;
             if (resource == EffectCatalog.ResHp) return c.battleTempData != null && c.battleTempData.hp > need;
             if (resource == EffectCatalog.ResDef) return c.battleTempData != null && c.battleTempData.def >= need;
-            if (resource == EffectCatalog.ResTiPo) return c.GetBuffValue(BuffType.TiPo) >= need;
+            if (resource == EffectCatalog.ResTiPo) return CharGetBuffValue(c, BuffType.TiPo) >= need;
             if (resource == EffectCatalog.ResAnima) return c.battleTempData != null && c.battleTempData.anima >= need;
-            return buffId > 0 && c.GetBuffValue((BuffType)buffId) >= need;
+            return buffId > 0 && CharGetBuffValue(c, (BuffType)buffId) >= need;
         }
 
         static void DeductSubResource(BattleCharacter c, string resource, int buffId, int amount)

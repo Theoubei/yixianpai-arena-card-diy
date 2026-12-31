@@ -1,6 +1,8 @@
 #if YX_GAME
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using ArenaCardDiy.Core;
 using Proto;
 using Yx.ModSdk;
@@ -30,6 +32,8 @@ namespace ArenaCardDiy.Game
         sealed class ActiveCardFrame
         {
             public CardActionBase Action;
+            public BattleCardInfo CardInfo;
+            public int GridPos = -1;
             public BattleCharacter Src;
             public BattleCharacter Dst;
             public CardItem CardItem;
@@ -48,6 +52,10 @@ namespace ArenaCardDiy.Game
             public BattleEffectAdapter Adapter;
             public int PlaySeq;
             public int BaseCardId;
+            public int AttackHitCount;
+            public bool DidAttack;
+            public bool DepletedAnima;
+            public string LastSkippedCardName = "";
             public List<EffectStep> PostCardExtraSteps;
         }
 
@@ -75,6 +83,7 @@ namespace ArenaCardDiy.Game
         {
             public BattleCharacter Src;
             public BattleCharacter Dst;
+            public bool Skipped;
             public bool Wounded;
             public int DamageDealt;
             public bool RestoreIgnoreDef;
@@ -94,6 +103,8 @@ namespace ArenaCardDiy.Game
             public int RemainingTurns;
             public int Threshold = 1;
             public int Accum;
+            public int SeedDelta;
+            public string SharedKey = "";
             public List<EffectStep> Steps;
             public CardItem SourceCardItem;
             public int RegisteredOnPlaySeq;
@@ -147,6 +158,13 @@ namespace ArenaCardDiy.Game
         {
             public BattleCharacter Owner;
             public CardConfig Config;
+            public bool DidAttack;
+        }
+
+        sealed class SharedFireEntry
+        {
+            public BattleCharacter Owner;
+            public string Key;
         }
 
         sealed class ActivePotency
@@ -162,6 +180,8 @@ namespace ArenaCardDiy.Game
             public string FilterName;
             public int RemainingCharges;
             public bool PassThroughLianBeng;
+            public bool BeforeCard;
+            public int CardsSinceRegistered;
             public List<EffectStep> Steps;
             public int RegisteredOnPlaySeq;
             public int BaseCardId;
@@ -175,9 +195,20 @@ namespace ArenaCardDiy.Game
             public bool IgnoreDef;
             public int QiShiMult;
             public int JianYiMult;
+            public string FilterName;
+            public bool PassThroughLianBeng;
+            public ValueExpr BonusExpr;
             public List<EffectStep> OnHitSteps;
             public int RegisteredOnPlaySeq;
             public int BaseCardId;
+        }
+
+        sealed class ActiveDamageReduce
+        {
+            public BattleCharacter Owner;
+            public int RemainingCharges;
+            public int ReduceAmount;
+            public int RemainingTurns;
         }
 
         sealed class CardProgressEntry
@@ -243,9 +274,12 @@ namespace ArenaCardDiy.Game
             readonly CardActionBase _action;
             readonly CardItem _cardItem;
             readonly ActiveCardFrame _frame;
+            readonly BattleCardInfo _cardInfo;
             readonly int _baseCardId;
             int _localLastDelta;
             bool _localWounded;
+            int _localEnchantGap;
+            string _localSkippedCardName = "";
 
             public BattleEffectAdapter(
                 CustomCardBattleEngine engine,
@@ -255,6 +289,19 @@ namespace ArenaCardDiy.Game
                 CardItem cardItem,
                 ActiveCardFrame frame,
                 int baseCardId)
+                : this(engine, src, dst, action, cardItem, frame, frame != null ? frame.CardInfo : null, baseCardId)
+            {
+            }
+
+            public BattleEffectAdapter(
+                CustomCardBattleEngine engine,
+                BattleCharacter src,
+                BattleCharacter dst,
+                CardActionBase action,
+                CardItem cardItem,
+                ActiveCardFrame frame,
+                BattleCardInfo cardInfo,
+                int baseCardId)
             {
                 _engine = engine;
                 _src = src;
@@ -262,13 +309,34 @@ namespace ArenaCardDiy.Game
                 _action = action;
                 _cardItem = cardItem;
                 _frame = frame;
+                _cardInfo = cardInfo;
                 _baseCardId = baseCardId;
+            }
+
+            BattleCardInfo ResolveCurrentCardInfo()
+            {
+                if (_frame != null && _frame.CardInfo != null) return _frame.CardInfo;
+                if (_cardInfo != null) return _cardInfo;
+                int gp = ResolveCurrentGridPos();
+                return (_src != null && gp >= 0) ? SafeGetBattleCardInfo(_src, gp) : null;
+            }
+
+            int ResolveCurrentGridPos()
+            {
+                if (_frame != null && _frame.GridPos >= 0) return _frame.GridPos;
+                BattleCardInfo info = (_frame != null && _frame.CardInfo != null) ? _frame.CardInfo : _cardInfo;
+                return ResolveGridPos(_src, _cardItem, info);
             }
 
             public void SeedLocalContext(int lastDelta, bool wounded)
             {
                 _localLastDelta = lastDelta < 0 ? 0 : lastDelta;
                 _localWounded = wounded;
+            }
+
+            public void SeedEnchantGap(int gap)
+            {
+                _localEnchantGap = gap < 0 ? 0 : gap;
             }
 
             BattleCharacter Pick(bool enemy)
@@ -302,33 +370,39 @@ namespace ArenaCardDiy.Game
 
             public int GetTiPo(bool enemy)
             {
-                BattleCharacter c = Pick(enemy);
-                return c != null ? c.GetBuffValue(BuffType.TiPo) : 0;
+                return CharGetBuffValue(Pick(enemy), BuffType.TiPo);
             }
 
             public int GetTiPoMax(bool enemy)
             {
-                BattleCharacter c = Pick(enemy);
-                return c != null ? c.GetBuffValue(BuffType.TiPoShangXian) : 0;
+                return CharGetBuffValue(Pick(enemy), BuffType.TiPoShangXian);
             }
 
             public int GetBuff(bool enemy, int buffId)
             {
+                if (buffId <= 0) return 0;
                 BattleCharacter c = Pick(enemy);
-                if (c == null || buffId <= 0) return 0;
-                return c.GetBuffValue((BuffType)buffId);
+                int v = CharGetBuffValue(c, (BuffType)buffId);
+                if (c != null && _engine._activeStatAliases.Count > 0 && !_engine._inAliasRead)
+                {
+                    int bonus = _engine.GetStatAliasBonus(c, buffId);
+                    if (bonus > 0)
+                    {
+                        long sum = (long)v + (long)bonus;
+                        v = sum > int.MaxValue ? int.MaxValue : (int)sum;
+                    }
+                }
+                return v;
             }
 
             public int GetDebuffCount(bool enemy)
             {
-                BattleCharacter c = Pick(enemy);
-                return c != null ? c.GetDebuffCount() : 0;
+                return CharGetDebuffCount(Pick(enemy));
             }
 
             public int GetDebuffTypeCount(bool enemy)
             {
-                BattleCharacter c = Pick(enemy);
-                return c != null ? c.GetDebuffTypeCount() : 0;
+                return CharGetDebuffTypeCount(Pick(enemy));
             }
 
             public int GetWuXingActiveCount()
@@ -343,20 +417,20 @@ namespace ArenaCardDiy.Game
                 int total = 0;
                 for (int i = 0; i < EffectCatalog.ZongZiBuffIds.Length; i++)
                 {
-                    if (c.HasBuff((BuffType)EffectCatalog.ZongZiBuffIds[i])) total++;
+                    if (CharHasBuff(c, (BuffType)EffectCatalog.ZongZiBuffIds[i])) total++;
                 }
                 return total;
             }
 
             public bool IsLianYun()
             {
-                if (_src == null) return false;
-                return _src.HasBuff(BuffType.LianYun);
+                return CharHasBuff(_src, BuffType.LianYun);
             }
 
             public bool IsXianJi()
             {
-                if (_cardItem != null) return !_cardItem.hadUsed;
+                BattleCardInfo info = ResolveCurrentCardInfo();
+                if (info != null) return !info.hasUsed;
                 return _engine.GetTurnNumber(_src) <= 1;
             }
 
@@ -368,30 +442,23 @@ namespace ArenaCardDiy.Game
             public bool IsHouZhao()
             {
                 if (_src == null) return false;
-                if (_action != null)
-                {
-                    try { return _action.CheckHouZhao(_src); }
-                    catch (Exception) { }
-                }
-                if (_cardItem != null && _cardItem.hadUsed) return true;
-                return _src.HasBuff(BuffType.XiaCiHouZhaoZhiJieChuFa);
+                BattleCardInfo info = ResolveCurrentCardInfo();
+                if (info != null && info.hasUsed) return true;
+                return CharHasBuff(_src, BuffType.XiaCiHouZhaoZhiJieChuFa);
             }
 
             public bool IsXingWei()
             {
-                if (_src == null || _cardItem == null) return false;
-                if (_action != null)
-                {
-                    try { return _action.CheckXingWei(_src, _cardItem.gridNumber); }
-                    catch (Exception) { }
-                }
-                return _src.IsXingWei(_cardItem.gridNumber);
+                if (_src == null) return false;
+                if (CharHasBuff(_src, (BuffType)708)) return true;
+                int gp = ResolveCurrentGridPos();
+                return gp >= 0 && _src.IsXingWei(gp);
             }
 
             public int GetSlotIndex()
             {
-                if (_cardItem == null) return 0;
-                return _cardItem.gridNumber >= 0 ? (_cardItem.gridNumber + 1) : 0;
+                int gp = ResolveCurrentGridPos();
+                return gp >= 0 ? (gp + 1) : 0;
             }
 
             public int GetTurnNumber()
@@ -401,17 +468,36 @@ namespace ArenaCardDiy.Game
 
             public string GetNeighborCardName(bool next)
             {
-                if (_src == null || _cardItem == null || _cardItem.gridNumber < 0) return "";
+                CardConfig neighbor = GetNeighborCardConfig(next);
+                return (neighbor != null && neighbor.name != null) ? neighbor.name : "";
+            }
+
+            public bool MatchesNeighbor(bool next, string keyword)
+            {
+                if (string.IsNullOrEmpty(keyword)) return false;
+                CardConfig neighbor = GetNeighborCardConfig(next);
+                return MatchesCardFilter(_src, neighbor, null, keyword);
+            }
+
+            public string GetLastSkippedCardName()
+            {
+                if (_frame != null && !string.IsNullOrEmpty(_frame.LastSkippedCardName)) return _frame.LastSkippedCardName;
+                return _localSkippedCardName ?? "";
+            }
+
+            CardConfig GetNeighborCardConfig(bool next)
+            {
+                int gp = ResolveCurrentGridPos();
+                if (_src == null || gp < 0) return null;
                 try
                 {
-                    CardConfig neighbor = next
-                        ? CardActionBase.GetNextGridCardConfig(_src, _cardItem.gridNumber)
-                        : CardActionBase.GetPreviousGridCardConfig(_src, _cardItem.gridNumber);
-                    return (neighbor != null && neighbor.name != null) ? neighbor.name : "";
+                    return next
+                        ? CardActionBase.GetNextGridCardConfig(_src, gp)
+                        : CardActionBase.GetPreviousGridCardConfig(_src, gp);
                 }
                 catch (Exception)
                 {
-                    return "";
+                    return null;
                 }
             }
 
@@ -421,10 +507,10 @@ namespace ArenaCardDiy.Game
                 if (buffId <= 0)
                 {
                     return _src.GetWuXingActiveCount() > 0
-                        || _src.HasBuff(BuffType.UsedWuXing)
-                        || _src.HasBuff(BuffType.XiaZhangPaiJiHuoWuXing);
+                        || CharHasBuff(_src, BuffType.UsedWuXing)
+                        || CharHasBuff(_src, BuffType.XiaZhangPaiJiHuoWuXing);
                 }
-                if (_src.HasBuff(BuffType.XiaZhangPaiJiHuoWuXing)) return true;
+                if (CharHasBuff(_src, BuffType.XiaZhangPaiJiHuoWuXing)) return true;
                 return CardActionBase.CheckWuXing(_src, (BuffType)buffId);
             }
 
@@ -453,9 +539,44 @@ namespace ArenaCardDiy.Game
                 return _engine.GetKeywordPlayedCount(Pick(enemy), filterName);
             }
 
+            public int GetUniqueKeywordPlayedCount(bool enemy, string filterName)
+            {
+                return _engine.GetUniqueKeywordPlayedCount(Pick(enemy), filterName);
+            }
+
             public int GetDeckKeywordCount(bool enemy, string filterName)
             {
                 return _engine.GetDeckKeywordCount(Pick(enemy), filterName);
+            }
+
+            public int GetLastPlayedCardAttacked(bool enemy)
+            {
+                return _engine.GetLastPlayedCardAttacked(Pick(enemy));
+            }
+
+            public int GetRecentUnattackedCount(bool enemy, int lookback)
+            {
+                return _engine.GetRecentUnattackedCount(Pick(enemy), lookback);
+            }
+
+            public int GetTurnAttackCount(bool enemy)
+            {
+                return _engine.GetTurnAttackCount(Pick(enemy));
+            }
+
+            public int GetTurnPlayCount(bool enemy)
+            {
+                return _engine.GetTurnPlayCount(Pick(enemy));
+            }
+
+            public int GetPrevTurnDefGained(bool enemy)
+            {
+                return _engine.GetPrevTurnDefGained(Pick(enemy));
+            }
+
+            public int GetEnchantGap()
+            {
+                return _localEnchantGap;
             }
 
             public int RollRandomPercent(bool useGuaXiang)
@@ -473,7 +594,7 @@ namespace ArenaCardDiy.Game
             static bool TryConsumeOneGuaXiang(BattleCharacter src)
             {
                 if (src == null) return false;
-                if (src.HasBuff(BuffType.GuaXiang))
+                if (CharHasBuff(src, BuffType.GuaXiang))
                 {
                     src.ModifyBuffValue(BuffType.GuaXiang, -1);
                     src.ModifyBuffValue(BuffType.GuaXiangShengXiaoCiShu, 1);
@@ -482,10 +603,14 @@ namespace ArenaCardDiy.Game
                 return false;
             }
 
-            public void ApplyDef(bool enemy, int delta)
+            public int ApplyDef(bool enemy, int delta)
             {
                 BattleCharacter c = Pick(enemy);
-                if (c != null && delta != 0) c.ModifyDef(delta, true, "FX_Def");
+                if (c == null || delta == 0) return 0;
+                int before = c.battleTempData != null ? c.battleTempData.def : 0;
+                c.ModifyDef(delta, true, "FX_Def");
+                int after = c.battleTempData != null ? c.battleTempData.def : before;
+                return after > before ? (after - before) : 0;
             }
 
             public void ApplyAnima(bool enemy, int delta)
@@ -542,7 +667,7 @@ namespace ArenaCardDiy.Game
                 c.ModifyBuffValue(BuffType.TiPoShangXian, delta);
                 if (c.characterUI != null)
                 {
-                    c.characterUI.SetTipoUI(c.GetBuffValue(BuffType.TiPo), c.GetBuffValue(BuffType.TiPoShangXian));
+                    c.characterUI.SetTipoUI(CharGetBuffValue(c, BuffType.TiPo), CharGetBuffValue(c, BuffType.TiPoShangXian));
                 }
             }
 
@@ -555,10 +680,32 @@ namespace ArenaCardDiy.Game
                 }
             }
 
+            public int ModifyBuffNoOverflowDef(bool enemy, int buffId, int delta)
+            {
+                BattleCharacter c = Pick(enemy);
+                if (c == null || buffId <= 0 || delta <= 0) return 0;
+                BattleCharacter prevOwner = _engine._suppressQiShiOverflowOwner;
+                int prevCap = _engine._capturedQiShiOverflow;
+                _engine._suppressQiShiOverflowOwner = c;
+                _engine._capturedQiShiOverflow = 0;
+                int overflow = 0;
+                try
+                {
+                    c.ModifyBuffValue((BuffType)buffId, delta);
+                    overflow = _engine._capturedQiShiOverflow;
+                }
+                finally
+                {
+                    _engine._suppressQiShiOverflowOwner = prevOwner;
+                    _engine._capturedQiShiOverflow = prevCap;
+                }
+                return overflow > 0 ? overflow : 0;
+            }
+
             public void RemoveBuff(bool enemy, int buffId)
             {
                 BattleCharacter c = Pick(enemy);
-                if (c != null && buffId > 0) c.RemoveBuff((BuffType)buffId);
+                if (c != null && buffId > 0) CharRemoveBuff(c, (BuffType)buffId);
             }
 
             public int TransferBuff(bool toEnemy, string mode, int buffId, int amount)
@@ -573,9 +720,9 @@ namespace ArenaCardDiy.Game
                     for (int i = 0; i < EffectCatalog.DebuffIds.Length; i++)
                     {
                         BuffType bt = (BuffType)EffectCatalog.DebuffIds[i];
-                        int cur = from.GetBuffValue(bt);
+                        int cur = CharGetBuffValue(from, bt);
                         if (cur <= 0) continue;
-                        from.RemoveBuff(bt);
+                        CharRemoveBuff(from, bt);
                         to.ModifyBuffValue(bt, cur);
                         movedTotal += cur;
                     }
@@ -588,7 +735,7 @@ namespace ArenaCardDiy.Game
                     for (int i = 0; i < EffectCatalog.DebuffIds.Length && remain > 0; i++)
                     {
                         BuffType bt = (BuffType)EffectCatalog.DebuffIds[i];
-                        int cur = from.GetBuffValue(bt);
+                        int cur = CharGetBuffValue(from, bt);
                         if (cur <= 0) continue;
                         int take = cur < remain ? cur : remain;
                         from.ModifyBuffValue(bt, -take);
@@ -602,10 +749,10 @@ namespace ArenaCardDiy.Game
                 // TransferSpecific：amount <= 0 转移全部层数，否则至多转移 amount 层
                 if (buffId <= 0) return 0;
                 BuffType targetBt = (BuffType)buffId;
-                int have = from.GetBuffValue(targetBt);
+                int have = CharGetBuffValue(from, targetBt);
                 if (have <= 0) return 0;
                 int move = (amount <= 0 || amount >= have) ? have : amount;
-                if (move >= have) from.RemoveBuff(targetBt);
+                if (move >= have) CharRemoveBuff(from, targetBt);
                 else from.ModifyBuffValue(targetBt, -move);
                 to.ModifyBuffValue(targetBt, move);
                 return move;
@@ -615,9 +762,9 @@ namespace ArenaCardDiy.Game
             {
                 BattleCharacter c = Pick(enemy);
                 if (c == null) return 0;
-                int before = c.GetDebuffCount();
+                int before = CharGetDebuffCount(c);
                 c.RemoveAllDebuff(count);
-                int after = c.GetDebuffCount();
+                int after = CharGetDebuffCount(c);
                 int removed = before - after;
                 return removed > 0 ? removed : 0;
             }
@@ -630,7 +777,7 @@ namespace ArenaCardDiy.Game
                 for (int i = 0; i < EffectCatalog.DebuffIds.Length; i++)
                 {
                     BuffType bt = (BuffType)EffectCatalog.DebuffIds[i];
-                    int cur = c.GetBuffValue(bt);
+                    int cur = CharGetBuffValue(c, bt);
                     if (cur <= 0) continue;
                     int remove = (cur + 1) / 2;
                     if (remove > cur) remove = cur;
@@ -673,7 +820,7 @@ namespace ArenaCardDiy.Game
                 if (resource == EffectCatalog.ResTiPo) return GetTiPo(false);
                 if (resource == EffectCatalog.ResHp) return GetHp(false);
                 if (resource == EffectCatalog.ResDef) return GetDef(false);
-                return buffId > 0 ? _src.GetBuffValue((BuffType)buffId) : 0;
+                return buffId > 0 ? CharGetBuffValue(_src, (BuffType)buffId) : 0;
             }
 
             void DeductSelfResource(string resource, int buffId, int amount)
@@ -717,14 +864,14 @@ namespace ArenaCardDiy.Game
                 _engine.AddCardGrowth(_src, _baseCardId, delta);
             }
 
-            public void RegisterEnchantNext(string filterName, int count, bool passThroughLianBeng, List<EffectStep> steps)
+            public void RegisterEnchantNext(string filterName, int count, bool passThroughLianBeng, bool beforeCard, List<EffectStep> steps)
             {
-                _engine.RegisterEnchant(_src, filterName, count, passThroughLianBeng, steps, _baseCardId);
+                _engine.RegisterEnchant(_src, filterName, count, passThroughLianBeng, beforeCard, steps, _baseCardId);
             }
 
-            public void RegisterEnchantNextAttack(int count, int bonusDamage, bool ignoreDef, int qiShiMult, int jianYiMult, List<EffectStep> onHitSteps)
+            public void RegisterEnchantNextAttack(int count, int bonusDamage, bool ignoreDef, int qiShiMult, int jianYiMult, string filterName, bool passThroughLianBeng, ValueExpr bonusExpr, List<EffectStep> onHitSteps)
             {
-                _engine.RegisterAttackEnchant(_src, count, bonusDamage, ignoreDef, qiShiMult, jianYiMult, onHitSteps, _baseCardId);
+                _engine.RegisterAttackEnchant(_src, count, bonusDamage, ignoreDef, qiShiMult, jianYiMult, filterName, passThroughLianBeng, bonusExpr, onHitSteps, _baseCardId);
             }
 
             public void RegisterStatAlias(bool enemy, string sourceStat, int targetBuffId, int durationTurns)
@@ -737,14 +884,39 @@ namespace ArenaCardDiy.Game
                 _engine.RegisterCostSub(_src, filterName, resource, buffId, costAmount, durationTurns);
             }
 
-            public void RegisterTimedTrigger(string timing, string filterName, int threshold, int durationTurns, List<EffectStep> steps)
+            public void RegisterTimedTrigger(string timing, string filterName, int threshold, int durationTurns, int maxTriggers, int seedDelta, string sharedKey, List<EffectStep> steps)
             {
-                _engine.RegisterTimedTrigger(_src, _cardItem, timing, filterName, threshold, durationTurns, steps, _baseCardId);
+                _engine.RegisterTimedTrigger(_src, _cardItem, timing, filterName, threshold, durationTurns, maxTriggers, seedDelta, sharedKey, steps, _baseCardId);
+            }
+
+            public void RegisterDamageReduce(bool enemy, int charges, int reduceAmount, int durationTurns)
+            {
+                _engine.RegisterDamageReduce(Pick(enemy), charges, reduceAmount, durationTurns);
+            }
+
+            public void ActivateNextWuXing()
+            {
+                int gp = ResolveCurrentGridPos();
+                if (_src == null || gp < 0) return;
+                try
+                {
+                    CardConfig nextCfg = CardActionBase.GetNextGridCardConfig(_src, gp);
+                    if (nextCfg != null && !string.IsNullOrEmpty(nextCfg.name))
+                    {
+                        _src.ActiveWuXingInName(nextCfg.name);
+                    }
+                }
+                catch (Exception) { }
+            }
+
+            public int ActivateUnattackedWuXing()
+            {
+                return _engine.ActivateUnattackedWuXing(_src);
             }
 
             public void GrantActionAgain()
             {
-                if (_src != null) _src.SetBuffValue(BuffType.ExActionAgain, 1);
+                CharSetBuffValue(_src, BuffType.ExActionAgain, 1);
             }
 
             public void ModifyActionAgainCap(bool enemy, int delta, bool turnOnly)
@@ -781,12 +953,22 @@ namespace ArenaCardDiy.Game
                 }
             }
 
-            public void AddXingWei()
+            public void AddXingWei(string mode)
             {
-                if (_src != null && _cardItem != null)
+                int curGrid = ResolveCurrentGridPos();
+                if (_src == null || curGrid < 0) return;
+                int targetGrid = curGrid;
+                if (mode == "next")
                 {
-                    _src.AddXingWei(_cardItem.gridNumber, true);
+                    try { targetGrid = CardActionBase.GetNextGrid(_src, curGrid); }
+                    catch (Exception) { targetGrid = (curGrid + 1) % 8; }
                 }
+                else if (mode == "prev")
+                {
+                    try { targetGrid = CardActionBase.GetPreviousGrid(_src, curGrid); }
+                    catch (Exception) { targetGrid = (curGrid + 7) % 8; }
+                }
+                _src.AddXingWei(targetGrid, true);
             }
 
             public void UpgradeDeckCard(int count)
@@ -840,18 +1022,286 @@ namespace ArenaCardDiy.Game
         readonly List<ActiveAttackEnchant> _activeAttackEnchants = new List<ActiveAttackEnchant>();
         readonly List<ActiveStatAlias> _activeStatAliases = new List<ActiveStatAlias>();
         readonly List<ActiveCostSub> _activeCostSubs = new List<ActiveCostSub>();
+        readonly List<ActiveDamageReduce> _activeDamageReduces = new List<ActiveDamageReduce>();
         readonly int[] _defBeforeStack = new int[16];
         int _defBeforeDepth;
+        readonly int[] _buffBeforeStack = new int[16];
+        readonly int[] _buffIdStack = new int[16];
+        int _buffBeforeDepth;
+        readonly int[] _animaBeforeStack = new int[16];
+        int _animaBeforeDepth;
         readonly List<CardProgressEntry> _cardProgress = new List<CardProgressEntry>();
         readonly List<CardItemPlayCounter> _cardItemPlays = new List<CardItemPlayCounter>();
         readonly List<PlayedCardRecord> _playedCards = new List<PlayedCardRecord>();
         readonly List<CharacterCounter> _turnCounts = new List<CharacterCounter>();
+        readonly List<CharacterCounter> _turnAttackCounts = new List<CharacterCounter>();
+        readonly List<CharacterCounter> _turnPlayCounts = new List<CharacterCounter>();
+        readonly List<CharacterCounter> _curTurnDefGained = new List<CharacterCounter>();
+        readonly List<CharacterCounter> _prevTurnDefGained = new List<CharacterCounter>();
+        readonly List<BattleCharacter> _awaitingPostDefTurnStart = new List<BattleCharacter>();
+        readonly List<SharedFireEntry> _sharedFiredThisTurn = new List<SharedFireEntry>();
         readonly List<CharacterCounter> _turnActionAgainCapDeltas = new List<CharacterCounter>();
         readonly List<RefinedRecord> _refinedCards = new List<RefinedRecord>();
+        readonly List<BattleCharacter> _knownChars = new List<BattleCharacter>();
         readonly BattleRngBox _rng = new BattleRngBox();
+
+        // ── 2026-12-31 新版 BattleTempData.buffs / BattleCardInfo / 内部上下文辅助 ─
+
+        static FieldInfo s_fiBbmTempData;
+        static bool s_bbmProbed;
+        static FieldInfo s_fiCtxSrc;
+        static FieldInfo s_fiCtxDst;
+        static FieldInfo s_fiCtxCardItem;
+        static FieldInfo s_fiCtxCardInfo;
+        static bool s_ctxProbed;
+        static FieldInfo s_fiTempBuffs;
+        static bool s_tempBuffsProbed;
+
+        static IDictionary GetRawBuffDict(BattleCharacter c)
+        {
+            if (c == null || c.battleTempData == null) return null;
+            if (!s_tempBuffsProbed)
+            {
+                s_tempBuffsProbed = true;
+                s_fiTempBuffs = typeof(BattleTempData).GetField("buffs", BindingFlags.Public | BindingFlags.Instance);
+            }
+            return s_fiTempBuffs != null ? (s_fiTempBuffs.GetValue(c.battleTempData) as IDictionary) : null;
+        }
+
+        static bool CharHasBuff(BattleCharacter c, BuffType bt)
+        {
+            IDictionary dict = GetRawBuffDict(c);
+            if (dict == null) return false;
+            int key = (int)bt;
+            if (!dict.Contains(key)) return false;
+            object val = dict[key];
+            return val is int && (int)val > 0;
+        }
+
+        static int CharGetBuffValue(BattleCharacter c, BuffType bt)
+        {
+            IDictionary dict = GetRawBuffDict(c);
+            if (dict == null) return 0;
+            int key = (int)bt;
+            if (!dict.Contains(key)) return 0;
+            object val = dict[key];
+            return val is int ? (int)val : 0;
+        }
+
+        static void CharSetBuffValue(BattleCharacter c, BuffType bt, int val)
+        {
+            if (val <= 0)
+            {
+                CharRemoveBuff(c, bt);
+                return;
+            }
+            IDictionary dict = GetRawBuffDict(c);
+            if (dict == null) return;
+            dict[(int)bt] = val;
+            if (c.characterUI != null)
+            {
+                try { c.characterUI.RefreshBuff(bt, val); } catch (Exception) { }
+            }
+        }
+
+        static void CharRemoveBuff(BattleCharacter c, BuffType bt)
+        {
+            IDictionary dict = GetRawBuffDict(c);
+            if (dict == null) return;
+            int key = (int)bt;
+            if (!dict.Contains(key)) return;
+            dict.Remove(key);
+            if (c.characterUI != null)
+            {
+                try { c.characterUI.RefreshBuff(bt, 0); } catch (Exception) { }
+            }
+        }
+
+        static int CharGetDebuffCount(BattleCharacter c)
+        {
+            IDictionary dict = GetRawBuffDict(c);
+            if (dict == null) return 0;
+            int total = 0;
+            foreach (DictionaryEntry de in dict)
+            {
+                if (!(de.Key is int) || !(de.Value is int)) continue;
+                int v = (int)de.Value;
+                if (v <= 0) continue;
+                int id = (int)de.Key;
+                if (EffectCatalog.IsDebuff(id) || ConfigManager.GetBuffCategory((BuffType)id) == BuffCategory.Negative)
+                {
+                    total += v;
+                }
+            }
+            return total;
+        }
+
+        static int CharGetDebuffTypeCount(BattleCharacter c)
+        {
+            IDictionary dict = GetRawBuffDict(c);
+            if (dict == null) return 0;
+            int types = 0;
+            foreach (DictionaryEntry de in dict)
+            {
+                if (!(de.Key is int) || !(de.Value is int)) continue;
+                if ((int)de.Value <= 0) continue;
+                int id = (int)de.Key;
+                if (EffectCatalog.IsDebuff(id) || ConfigManager.GetBuffCategory((BuffType)id) == BuffCategory.Negative)
+                {
+                    types++;
+                }
+            }
+            return types;
+        }
+
+        static bool TryReadExecutionContext(object ctxObj, out BattleCharacter src, out BattleCharacter dst, out CardItem cardItem, out BattleCardInfo cardInfo)
+        {
+            src = null;
+            dst = null;
+            cardItem = null;
+            cardInfo = null;
+            if (ctxObj == null) return false;
+            if (!s_ctxProbed)
+            {
+                s_ctxProbed = true;
+                Type t = ctxObj.GetType();
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                s_fiCtxSrc = t.GetField("src", flags);
+                s_fiCtxDst = t.GetField("dst", flags);
+                s_fiCtxCardItem = t.GetField("cardItem", flags);
+                s_fiCtxCardInfo = t.GetField("battleCardInfo", flags);
+            }
+            if (s_fiCtxSrc != null) src = s_fiCtxSrc.GetValue(ctxObj) as BattleCharacter;
+            if (s_fiCtxDst != null) dst = s_fiCtxDst.GetValue(ctxObj) as BattleCharacter;
+            if (s_fiCtxCardItem != null) cardItem = s_fiCtxCardItem.GetValue(ctxObj) as CardItem;
+            if (s_fiCtxCardInfo != null) cardInfo = s_fiCtxCardInfo.GetValue(ctxObj) as BattleCardInfo;
+            return src != null;
+        }
+
+        static BattleCardInfo SafeGetBattleCardInfo(BattleCharacter owner, int gridPos)
+        {
+            if (owner == null || gridPos < 0 || owner.battleTempData == null) return null;
+            List<BattleCardInfo> infos = owner.battleTempData.battleCardInfos;
+            if (infos == null || gridPos >= infos.Count) return null;
+            return infos[gridPos];
+        }
+
+        static int ResolveGridPos(BattleCharacter owner, CardItem item, BattleCardInfo info)
+        {
+            if (info != null && info.gridPos >= 0) return info.gridPos;
+            if (owner == null || item == null) return -1;
+            List<CardItem> deck = owner.GetBattleDeckCardItemList();
+            if (deck != null)
+            {
+                for (int i = 0; i < deck.Count; i++)
+                {
+                    if (deck[i] == item) return i;
+                }
+            }
+            if (owner.characterUI != null && owner.characterUI.battleCardItems != null)
+            {
+                List<CardItem> uiItems = owner.characterUI.battleCardItems;
+                for (int i = 0; i < uiItems.Count; i++)
+                {
+                    if (uiItems[i] == item) return i;
+                }
+            }
+            return -1;
+        }
+
+        static bool IsDeckItemSkipped(BattleCharacter owner, CardItem item)
+        {
+            int gp = ResolveGridPos(owner, item, null);
+            BattleCardInfo info = SafeGetBattleCardInfo(owner, gp);
+            return info != null && info.skip;
+        }
+
+        static void SetDeckCardSkip(BattleCharacter owner, BattleCardInfo info, CardItem item, bool skip)
+        {
+            if (info != null)
+            {
+                info.skip = skip;
+                return;
+            }
+            int gp = ResolveGridPos(owner, item, null);
+            BattleCardInfo resolved = SafeGetBattleCardInfo(owner, gp);
+            if (resolved != null) resolved.skip = skip;
+        }
+
+        static void SwapDeckGridCards(BattleCharacter owner, int gridA, int gridB)
+        {
+            if (owner == null || gridA == gridB) return;
+            BattleCardInfo infoA = SafeGetBattleCardInfo(owner, gridA);
+            BattleCardInfo infoB = SafeGetBattleCardInfo(owner, gridB);
+            if (infoA == null || infoB == null) return;
+            int idA = infoA.id;
+            int idB = infoB.id;
+            if (idA <= 0 || idB <= 0) return;
+
+            bool usedA = infoA.hasUsed;
+            bool usedB = infoB.hasUsed;
+            bool skipA = infoA.skip;
+            bool skipB = infoB.skip;
+
+            infoA.id = idB;
+            infoB.id = idA;
+            infoA.hasUsed = usedB;
+            infoB.hasUsed = usedA;
+            infoA.skip = skipB;
+            infoB.skip = skipA;
+
+            List<CardItem> deck = owner.GetBattleDeckCardItemList();
+            if (deck != null)
+            {
+                if (gridA >= 0 && gridA < deck.Count && deck[gridA] != null)
+                {
+                    try { deck[gridA].InitData(idB, CardUseType.斗法阶段, 0, null, null); } catch (Exception) { }
+                }
+                if (gridB >= 0 && gridB < deck.Count && deck[gridB] != null)
+                {
+                    try { deck[gridB].InitData(idA, CardUseType.斗法阶段, 0, null, null); } catch (Exception) { }
+                }
+            }
+        }
+
+        void TrackBattleChar(BattleCharacter c)
+        {
+            if (c == null) return;
+            for (int i = 0; i < _knownChars.Count; i++)
+            {
+                if (_knownChars[i] == c) return;
+            }
+            _knownChars.Add(c);
+        }
+
+        BattleCharacter ResolveOwnerByBuffManager(object mgrObj)
+        {
+            if (mgrObj == null) return null;
+            if (!s_bbmProbed)
+            {
+                s_bbmProbed = true;
+                s_fiBbmTempData = mgrObj.GetType().GetField("m_BattleTempData", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            }
+            BattleTempData td = s_fiBbmTempData != null ? (s_fiBbmTempData.GetValue(mgrObj) as BattleTempData) : null;
+            if (td == null) return null;
+            for (int i = 0; i < _knownChars.Count; i++)
+            {
+                BattleCharacter c = _knownChars[i];
+                if (c != null && c.battleTempData == td) return c;
+            }
+            return null;
+        }
 
         BattleCharacter _firstMover;
         BattleCharacter _pendingJumpToSelf;
+        BattleCharacter _pendingSkipSelfOwner;
+        int _pendingSkipSelfCount;
+        bool _inDeferredSkip;
+        BattleCharacter _suppressQiShiOverflowOwner;
+        int _capturedQiShiOverflow;
+        BattleCharacter _checkAnimaBeforeOwner;
+        int _checkAnimaBeforeVal;
+        BattleCharacter _lastDepletedAnimaOwner;
         int _playSeq;
         int _triggerDepth;
         bool _inModifierApply;
@@ -875,28 +1325,30 @@ namespace ArenaCardDiy.Game
             _ctx.Hooks.TryPrefix("BattleCharacter", "TriggerOpening", 4, OnTriggerOpeningPrefix);
             _ctx.Hooks.TryPostfix("ReadyLayer", "OnRefineSucceed", 1, OnRefineSucceedPostfix);
 
-            _ctx.Hooks.TryPrefix("CardActionBase", "CheckAnima", 2, OnCheckAnimaPrefix);
-            _ctx.Hooks.TryPostfix("CardActionBase", "CheckAnima", 2, OnCheckAnimaPostfix);
-            _ctx.Hooks.TryPrefix("CardActionBase", "CheckAdjacentEffectsBeforeCard", 2, OnBeforeCardAdjacent);
+            _ctx.Hooks.TryPrefix("CardActionBase", "CheckAnima", 1, OnCheckAnimaPrefix);
+            _ctx.Hooks.TryPostfix("CardActionBase", "CheckAnima", 1, OnCheckAnimaPostfix);
+            _ctx.Hooks.TryPrefix("CardActionBase", "CheckAdjacentEffectsBeforeCard", 1, OnBeforeCardAdjacent);
             _ctx.Hooks.TryPrefix("CardActionBase", "CheckAdjacentEffectsAfterCard", 1, OnAfterCardAdjacent);
             _ctx.Hooks.TryPostfix("BattleCharacter", "PushCard", 1, OnPushCardPostfix);
 
             _ctx.Hooks.TryPostfix("BattleCharacter", "OnTurnEnded", 0, OnTurnEndedPostfix);
             _ctx.Hooks.TryPostfix("BattleCharacter", "AfterHpModifyEffect", 1, OnAfterHpModifyPostfix);
 
-            _ctx.Hooks.TryPrefix("BattleCharacter", "CalculateAttack", 2, OnCalculateAttackPrefix);
-            _ctx.Hooks.TryPostfix("BattleCharacter", "CalculateAttack", 2, OnCalculateAttackPostfix);
+            _ctx.Hooks.TryPrefix("BattleCharacter", "CalculateAttack", 3, OnCalculateAttackPrefix);
+            _ctx.Hooks.TryPostfix("BattleCharacter", "CalculateAttack", 3, OnCalculateAttackPostfix);
             _ctx.Hooks.TryPrefix("DamageInfo", "Create", 7, OnDamageInfoCreatePrefix);
 
             // 持续属性/Buff 修改器与效果替换器；ModifyDef 同时承接纯状态/Buff 牌原生施法动画的 OnCast 哨兵
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyTiPo", 1, OnModifyTiPoPrefix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyBuffValue", 2, OnModifyBuffValuePrefix);
+            _ctx.Hooks.TryPostfix("BattleCharacter", "ModifyBuffValue", 2, OnModifyBuffValuePostfix);
             _modifyDefHookInstalled = _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyDef", 3, OnModifyDefPrefix) != null;
             _ctx.Hooks.TryPostfix("BattleCharacter", "ModifyDef", 3, OnModifyDefPostfix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyAnima", 2, OnModifyAnimaPrefix);
+            _ctx.Hooks.TryPostfix("BattleCharacter", "ModifyAnima", 2, OnModifyAnimaPostfix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyMaxHp", 2, OnModifyMaxHpPrefix);
-            _ctx.Hooks.TryPostfix("BattleCharacter", "HasBuff", 1, OnHasBuffPostfix);
-            _ctx.Hooks.TryPostfix("BattleCharacter", "GetBuffValue", 1, OnGetBuffValuePostfix);
+            _ctx.Hooks.TryPostfix("BattleBuffManager", "Has", 1, OnHasBuffPostfix);
+            _ctx.Hooks.TryPostfix("BattleBuffManager", "GetValue", 1, OnGetBuffValuePostfix);
         }
 
         public void HideHud()
@@ -923,14 +1375,32 @@ namespace ArenaCardDiy.Game
             _activeAttackEnchants.Clear();
             _activeStatAliases.Clear();
             _activeCostSubs.Clear();
+            _activeDamageReduces.Clear();
             _defBeforeDepth = 0;
+            _buffBeforeDepth = 0;
+            _animaBeforeDepth = 0;
             _cardProgress.Clear();
             _cardItemPlays.Clear();
             _playedCards.Clear();
             _turnCounts.Clear();
+            _turnAttackCounts.Clear();
+            _turnPlayCounts.Clear();
+            _curTurnDefGained.Clear();
+            _prevTurnDefGained.Clear();
+            _awaitingPostDefTurnStart.Clear();
+            _sharedFiredThisTurn.Clear();
             _turnActionAgainCapDeltas.Clear();
+            _knownChars.Clear();
             _firstMover = null;
             _pendingJumpToSelf = null;
+            _pendingSkipSelfOwner = null;
+            _pendingSkipSelfCount = 0;
+            _inDeferredSkip = false;
+            _suppressQiShiOverflowOwner = null;
+            _capturedQiShiOverflow = 0;
+            _checkAnimaBeforeOwner = null;
+            _checkAnimaBeforeVal = 0;
+            _lastDepletedAnimaOwner = null;
             _playSeq = 0;
             _triggerDepth = 0;
             _inModifierApply = false;

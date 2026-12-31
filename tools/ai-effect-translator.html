@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>弈仙牌 DIY · AI 效果转译与双端合并工具（v0.7.0）</title>
+<style>
+:root {
+  --bg: #11161f; --panel: #192130; --panel2: #202a3d; --border: #2e3b54;
+  --text: #e7edf7; --muted: #93a3bd; --accent: #f0b45b; --blue: #4fa3e8;
+  --ok: #3fbf7f; --warn: #e6a23c; --danger: #e25c5c; --purple: #a77cf0;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 13.5px/1.55 "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+header h1 { margin: 0; font-size: 16px; color: var(--accent); }
+.pill { font-size: 12px; padding: 2px 9px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
+.pill.ok { color: var(--ok); border-color: rgba(63,191,127,.4); }
+.spacer { flex: 1; }
+main { max-width: 1380px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.card.full { grid-column: 1 / -1; }
+.card-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px; color: var(--accent); }
+.step-num { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; font-size: 12px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+button { cursor: pointer; border: 1px solid var(--border); background: var(--panel2); color: var(--text); padding: 6px 12px; border-radius: 6px; font-size: 12.5px; transition: .15s; }
+button:hover { border-color: var(--accent); }
+button.primary { background: #c9892e; border-color: #e2a447; color: #111; font-weight: 700; }
+button.primary:hover { background: #dfa042; }
+button.blue { background: #225483; border-color: #3c82c3; }
+button.ok { background: #1f6b48; border-color: #33a36d; }
+button.sm { padding: 4px 9px; font-size: 12px; }
+textarea { width: 100%; background: #0d121a; color: #dbe6f7; border: 1px solid var(--border); border-radius: 7px; padding: 9px; font: 12px/1.45 Consolas, "Cascadia Mono", monospace; resize: vertical; }
+textarea:focus { outline: none; border-color: var(--blue); }
+.dropzone { border: 1.5px dashed var(--border); border-radius: 8px; padding: 12px; text-align: center; color: var(--muted); background: rgba(255,255,255,.02); cursor: pointer; transition: .15s; }
+.dropzone.over, .dropzone:hover { border-color: var(--accent); color: var(--text); background: rgba(240,180,91,.06); }
+.tbl-wrap { max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: 7px; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { padding: 6px 8px; border-bottom: 1px solid rgba(46,59,84,.55); text-align: left; }
+th { background: var(--panel2); position: sticky; top: 0; color: var(--muted); font-weight: 600; }
+.tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; background: var(--panel2); border: 1px solid var(--border); }
+.tag.ok { color: var(--ok); border-color: rgba(63,191,127,.4); }
+.tag.warn { color: var(--warn); border-color: rgba(230,162,60,.4); }
+.tag.err { color: var(--danger); border-color: rgba(226,92,92,.45); }
+.log-box { max-height: 180px; overflow: auto; background: #0d121a; border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font-size: 12px; line-height: 1.6; }
+.log-ok { color: var(--ok); }
+.log-warn { color: var(--warn); }
+.log-err { color: var(--danger); }
+.muted { color: var(--muted); font-size: 12px; }
+.toast { position: fixed; right: 18px; bottom: 18px; background: #1e2a3d; border: 1px solid var(--accent); color: var(--text); padding: 9px 14px; border-radius: 8px; opacity: 0; pointer-events: none; transition: .2s; z-index: 99; }
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚔️ 弈仙牌 DIY · AI 效果转译与双端合并工具</h1>
+  <span class="pill ok">兼容 CardDiy v4 + ArenaCardDiy v0.7.0 (v3)</span>
+  <span class="pill">纯本地离线运行 · 零安装 · 不修改卡面与立绘坐标</span>
+  <div class="spacer"></div>
+  <button class="sm" onclick="loadDemoCase()">✨ 载入示例演练</button>
+</header>
+
+<main>
+  <!-- Step 1: 载入卡面 JSON -->
+  <section class="card">
+    <div class="card-title"><span class="step-num">1</span> 载入卡面 JSON（来自 CardDiy 或练习场工作台）</div>
+    <div id="dropFace" class="dropzone" onclick="document.getElementById('fileFace').click()">
+      📂 点击选择或拖入 <b>CardDiy / ArenaCardDiy 导出的 .json 文件</b>（支持单卡、卡包或裸数组）
+      <input id="fileFace" type="file" accept=".json,application/json" style="display:none" onchange="onFaceFile(this)" />
+    </div>
+    <textarea id="txtFaceJson" rows="6" placeholder='也可直接在此粘贴 CardDiy 导出的 JSON 内容，粘贴后点击「解析卡面」…'></textarea>
+    <div class="row">
+      <button class="blue" onclick="parseFaceJson()">解析卡面 JSON</button>
+      <button class="sm" onclick="selectCardsMode('all')">全选</button>
+      <button class="sm" onclick="selectCardsMode('noeff')">仅选无效果牌</button>
+      <button class="sm" onclick="selectCardsMode('none')">清空勾选</button>
+      <span id="faceSummary" class="muted">尚未载入卡面</span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th style="width:28px"></th><th>卡名</th><th>境界/门派</th><th>费用</th><th>已有效果</th><th>1级描述预览</th></tr></thead>
+        <tbody id="faceTbody"><tr><td colspan="6" class="muted" style="text-align:center;padding:18px;">等待载入卡面 JSON…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Step 2: 一键生成 AI 提示词 -->
+  <section class="card">
+    <div class="card-title"><span class="step-num">2</span> 一键生成 AI 效果提示词（发给任意 AI）</div>
+    <div class="muted">
+      自动只提取已勾选卡牌的 <b>ID / 卡名 / 牌型 / 费用 / 三档描述</b>（省 80% Token，绝不让 AI 改坏立绘路径与融合参数），
+      并附带精简抗幻觉的 <b>AI 简写效果规范</b>（可直接写中文 Buff 名如「内伤」「焦土」「水势」，无需背数字 ID）。
+    </div>
+    <div class="row">
+      <button class="primary" onclick="buildAndCopyPrompt()">📋 生成并复制完整提示词给 AI</button>
+      <button class="sm" onclick="buildPromptOnly()">仅刷新预览</button>
+      <span id="promptStat" class="muted"></span>
+    </div>
+    <textarea id="txtPrompt" rows="13" readonly placeholder="勾选左侧卡牌后，点击上方按钮即可生成可直接发送给 Gemini / ChatGPT / DeepSeek / Claude 的完整提示词…"></textarea>
+  </section>
+
+  <!-- Step 3: 粘贴 AI 输出 -> 转译、校验、无损合并导出 -->
+  <section class="card full">
+    <div class="card-title"><span class="step-num">3</span> 粘贴 AI 生成结果 → 自动转译、校验并合并为双端标准 JSON</div>
+    <div class="row">
+      <span class="muted">支持直接整段粘贴 AI 回复（自动剥离 ```json 代码块与前后解释文字）；同时兼容 <b>AI 简写格式</b> 与 <b>标准 ArenaCardDiy v3 JSON</b>。</span>
+      <div class="spacer"></div>
+      <label class="row" style="gap:4px;font-size:12px;"><input id="chkPretty" type="checkbox" checked /> 格式化输出</label>
+      <button class="primary" onclick="runTranspileAndMerge()">⚡ 转译并无损合并</button>
+      <button class="ok" id="btnDownload" onclick="downloadOutput()" disabled>💾 下载双端兼容标准 JSON</button>
+      <button class="blue" id="btnCopyOut" onclick="copyOutput()" disabled>📋 复制结果 JSON</button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div class="muted"><b>输入：粘贴 AI 输出的效果补丁 JSON</b></div>
+        <textarea id="txtAiOutput" rows="12" placeholder='粘贴 AI 返回的 JSON，例如：
+{
+  "cards": [
+    {
+      "id": "diy_001",
+      "name": "水灵·决堤",
+      "lv1": { "onPlay": [ { "if": "水灵", "then": [{ "spend": "水势", "n": "ceil(self_shuishi / 2)", "mode": "upto", "then": [{ "cardAtkMod": "last_delta * 4" }] }] }, { "atk": 14 } ] }
+    }
+  ]
+}'></textarea>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div class="muted"><b>输出：可直接导入 ArenaCardDiy（F10）与 CardDiy 的标准双端 JSON</b></div>
+        <textarea id="txtMergedOut" rows="12" readonly placeholder="点击「⚡ 转译并无损合并」后在此生成标准 JSON…"></textarea>
+      </div>
+    </div>
+    <div id="logBox" class="log-box"><span class="muted">转译与校验报告将显示在这里…</span></div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// 1. 原生 Buff 中文名 / 英文键 -> 数字 ID 完整映射表（与 EffectCatalog.cs 严格对齐）
+// ═══════════════════════════════════════════════════════════════════════
+const BUFF_MAP = {
+  // 正面增益
+  '卦象':1,'guaxiang':1, '加攻':2,'jiagong':2, '星力':3,'xingli':3,
+  '无视防御':4,'wushifangyu':4, '护体':5,'huti':5, '剑意':6,'jianyi':6,
+  '下回合加防':7,'xiahuihejiafang':7, '锋锐':8,'fengrui':8, '铁骨':9,'tiegu':9,
+  '水势':10,'shuishi':10, '合八荒':11,'hebahuang':11, '潜遁':12,'qiandun':12,
+  '辟邪':13,'bixie':13, '冰封雪莲':14,'bingfengxuelian':14, '身法':15,'shenfa':15,
+  '气势':16,'qishi':16, '死战不倒':18,'sizhanbudao':18, '回复':248,'huifu':248,
+  '气势上限':298,'qishishangxian':298, '百毒不侵':299,'baidubuqin':299,
+  '连云':304,'连云计数':304,'lianyun':304, '狂剑':305,'狂剑计数':305,'kuangjian':305,
+  '本轮无视防御':310,'累计加生命':313,'addhpcount':313, '碎防':340,'suifang':340,
+  '锻骨':384,'duangu':384, '龙':388,'long':388, '无视护体':433,'无视减攻':475,'无视虚弱':322,
+  '云海':624,'yunhai':624, '剑气':625,'jianqi':625, '木刺':645,'muci':645,
+  '加攻转木刺':646,'攻击吸血':668, '必定视作击伤':693, '延气':744,
+  '临时护体':745,'temphuti':745, '焦土':801,'jiaotu':801,
+  '本回合失防计数':806,'benhuiheshiqufangjishu':806, '累计加身法':810,'jilujiaguodeshenfa':810,
+  '剑意流转':228, '备固':441, '积蓄':442, '拳架势':443, '棍架势':444, '拆招':459, '摄影':637,
+  // 负面与控制
+  '内伤':100,'neishang':100, '虚弱':101,'xuruo':101, '破绽':102,'pozhan':102,
+  '减攻':103,'jiangong':103, '困缚':104,'kunfu':104, '外伤':105,'waishang':105,
+  '断崖':267, '无法恢复生命':268, '无法行动':321,'wufaxingdong':321,
+  '反转出牌':336, '本回合无法再动':561, '内伤多触发':590, '内伤翻倍':477, '禁止复活':612,
+  // 五行激活
+  '金灵':237,'激活金灵':237,'jin':237,'metal':237,
+  '木灵':238,'激活木灵':238,'mu':238,'wood':238,
+  '水灵':239,'激活水灵':239,'shui':239,'water':239,
+  '火灵':240,'激活火灵':240,'huo':240,'fire':240,
+  '土灵':241,'激活土灵':241,'tu':241,'earth':241,
+  // 下张牌 / 下次攻击原生增益
+  '下张牌临时升级':318, '下张牌灵气减耗':319, '下张牌再次行动':320, '下张牌激活五行':327,
+  '下张牌算作狂剑':331, '下次后招直接触发':335, '下张牌算作云剑':338, '跳至上一张牌':389,
+  '下次攻击多攻':523, '下次加灵气多加':543, '下次攻击施加内伤':544, '下次加攻多加':545,
+  '下次加剑意多加':547, '下次加灵气加倍':559, '下次牌降级':560, '下次加防多加':566,
+  '所有牌视作云剑':571, '下次加卦象多加':573, '下张狂剑再次行动':626, '升级下张云剑':627,
+  '下张牌算崩拳':662, '使用下张牌后消耗':663, '下次攻击双倍剑意加攻':669,
+  '下张崩拳追加攻击':687, '下张崩拳加体魄':707, '下次气势多加':769,
+  '下张崩拳加灵气':808, '崩拳气劲':809, '崩天步':297,
+  '下次攻击碎防':383, '移花接木':216, '反震心法':217, '云剑柔心':200, '聚灵心法':201,
+  '水月':202, '水月剑阵':202, '静气心法':203, '梅开二度':205, '雷霆心法':263, '万能剑':492, '逍遥心法':823
+};
+
+const REALM_CN = { LianQi:'炼气', ZhuJi:'筑基', JinDan:'金丹', YuanYing:'元婴', HuaShen:'化神', FanXu:'返虚' };
+const SECT_CN = { None:'无门派', YunLingJianZong:'云灵剑宗', QiXingGe:'七星阁', WuXingDaoMeng:'五行道盟', DuanXuanZong:'锻玄宗' };
+
+function resolveBuffId(raw, logs, ctx) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (/^\d+$/.test(t)) return parseInt(t, 10);
+    const hit = BUFF_MAP[t] || BUFF_MAP[t.toLowerCase()];
+    if (hit) return hit;
+    logs.push({ level: 'err', msg: `${ctx}：未知 Buff 名称「${t}」，请改用标准中文名或数字 ID` });
+    return 0;
+  }
+  return 0;
+}
+
+function normalizeGainFilter(raw, logs, ctx) {
+  if (!raw) return '';
+  return String(raw).split(/[|,，]/).map(part => {
+    const t = part.trim();
+    if (!t) return '';
+    const tl = t.toLowerCase();
+    if (tl === 'anima' || tl === 'qi' || t === '灵气') return 'anima';
+    if (tl.startsWith('buff:')) return tl;
+    const bid = resolveBuffId(t, logs, ctx);
+    return bid > 0 ? ('buff:' + bid) : t;
+  }).filter(Boolean).join('|');
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 2. 核心转译编译器（支持 AI 简写语法 + 标准 v3 JSON 双向直通）
+// ═══════════════════════════════════════════════════════════════════════
+function compileValueExpr(raw, logs, ctx) {
+  if (raw == null) return { base: 0 };
+  if (typeof raw === 'number') return { base: Math.round(raw) };
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (/^-?\d+$/.test(t)) return { base: parseInt(t, 10) };
+    return { base: 0, formula: t };
+  }
+  if (typeof raw === 'object') {
+    const out = { base: Number(raw.base || 0) };
+    if (raw.formula) out.formula = String(raw.formula).trim();
+    if (raw.scaleSource && raw.scaleSource !== 'none') {
+      out.scaleSource = String(raw.scaleSource);
+      if (raw.scaleOp && raw.scaleOp !== '+') out.scaleOp = String(raw.scaleOp);
+      if (raw.scaleBuffId != null) out.scaleBuffId = resolveBuffId(raw.scaleBuffId, logs, ctx);
+      if (raw.scaleBuff != null) out.scaleBuffId = resolveBuffId(raw.scaleBuff, logs, ctx);
+      if (raw.scaleFilter) out.scaleFilter = String(raw.scaleFilter);
+      if (raw.scaleNumerator != null && raw.scaleNumerator !== 1) out.scaleNumerator = Number(raw.scaleNumerator);
+      if (raw.scaleDenominator != null && raw.scaleDenominator !== 1) out.scaleDenominator = Number(raw.scaleDenominator);
+      if (raw.scaleCap > 0) out.scaleCap = Number(raw.scaleCap);
+      if (raw.consumeSource) out.consumeSource = true;
+    } else if (raw.scaleCap > 0 && out.formula) {
+      out.scaleCap = Number(raw.scaleCap);
+    }
+    if (raw.scaleSource2 && raw.scaleSource2 !== 'none') {
+      out.scaleOp2 = String(raw.scaleOp2 || '+');
+      out.scaleSource2 = String(raw.scaleSource2);
+      if (raw.scaleBuffId2 != null) out.scaleBuffId2 = resolveBuffId(raw.scaleBuffId2, logs, ctx);
+      if (raw.scaleFilter2) out.scaleFilter2 = String(raw.scaleFilter2);
+      if (raw.scaleNumerator2 != null && raw.scaleNumerator2 !== 1) out.scaleNumerator2 = Number(raw.scaleNumerator2);
+      if (raw.scaleDenominator2 != null && raw.scaleDenominator2 !== 1) out.scaleDenominator2 = Number(raw.scaleDenominator2);
+    }
+    return out;
+  }
+  return { base: 0 };
+}
+
+function compileCondition(raw, logs, ctx) {
+  if (!raw) return { kind: 'always' };
+  if (typeof raw === 'string') {
+    let t = raw.trim();
+    let negate = false;
+    if (t.startsWith('!') || t.startsWith('非:') || t.startsWith('未:')) {
+      negate = true;
+      t = t.replace(/^(!|非:|未:)/, '').trim();
+    }
+    const c = parseConditionString(t, logs, ctx);
+    if (negate) c.negate = !c.negate;
+    return c;
+  }
+  // 标准对象格式
+  const c = Object.assign({}, raw);
+  if (c.buff != null && c.buffId == null) { c.buffId = resolveBuffId(c.buff, logs, ctx); delete c.buff; }
+  if (typeof c.buffId === 'string') c.buffId = resolveBuffId(c.buffId, logs, ctx);
+  if (c.formula && !c.kind) { c.kind = 'formula_cmp'; c.textArg = String(c.formula); delete c.formula; }
+  if (c.kind === 'wuxing_active' && typeof c.elements === 'string') { c.textArg = c.elements; delete c.elements; }
+  return c;
+}
+
+function parseConditionString(t, logs, ctx) {
+  const simpleMap = {
+    '连云':'lianyun', 'lianyun':'lianyun',
+    '先机':'xianji', 'xianji':'xianji',
+    '先手':'xianshou', 'xianshou':'xianshou',
+    '后招':'houzhao', 'houzhao':'houzhao',
+    '星位':'xingwei', 'xingwei':'xingwei',
+    '奇数格':'slot_odd', 'slot_odd':'slot_odd',
+    '偶数格':'slot_even', 'slot_even':'slot_even',
+    '击伤':'wounded', 'wounded':'wounded'
+  };
+  if (simpleMap[t]) return { kind: simpleMap[t] };
+
+  // 五行单元素或多元素（如 "水灵" / "火灵|土灵" / "fire|earth"）
+  const wxTokens = t.split(/[|｜,，或]/).map(x => x.trim()).filter(Boolean);
+  const wxIds = wxTokens.map(x => ({ '金灵':237,'金':237,'metal':237,'jin':237,'木灵':238,'木':238,'wood':238,'mu':238,'水灵':239,'水':239,'water':239,'shui':239,'火灵':240,'火':240,'fire':240,'huo':240,'土灵':241,'土':241,'earth':241,'tu':241 }[x.toLowerCase()] || 0));
+  if (wxIds.length > 0 && wxIds.every(id => id > 0)) {
+    if (wxIds.length === 1) return { kind: 'wuxing_active', buffId: wxIds[0] };
+    return { kind: 'wuxing_active', buffId: wxIds[0], textArg: wxTokens.join('|') };
+  }
+
+  // 相邻/跳过牌关键词：相邻:剑阵 / 上一格:崩拳 / 下一格:云剑 / 跳过:星弈
+  const nb = t.match(/^(相邻|上一格|下一格|跳过)[:：](.+)$/);
+  if (nb) {
+    const dirMap = { '相邻':'either', '上一格':'prev', '下一格':'next', '跳过':'skipped' };
+    return { kind: 'neighbor_name', stat: dirMap[nb[1]], textArg: nb[2].trim() };
+  }
+
+  // 概率：10% / 概率:50%
+  const pct = t.match(/^(?:概率[:：])?(\d{1,2})%$/);
+  if (pct) return { kind: 'gua_chance', threshold: parseInt(pct[1], 10) };
+
+  // 上次变动值比较：last_delta == 3
+  const ld = t.match(/^last_delta\s*(>=|<=|==|>|<)\s*(-?\d+)$/i);
+  if (ld) return { kind: 'last_delta_cmp', op: ld[1], threshold: parseInt(ld[2], 10) };
+
+  // 通用公式比较：公式:self_xingli * 4 - enemy_hp >= 0 或直接写比较表达式
+  const fStr = t.replace(/^公式[:：]/, '').trim();
+  const cmp = fStr.match(/^(.+?)\s*(>=|<=|==|>|<)\s*(.+)$/);
+  if (cmp) {
+    const lhs = cmp[1].trim(), op = cmp[2], rhs = cmp[3].trim();
+    if (/^-?\d+$/.test(rhs)) {
+      return { kind: 'formula_cmp', textArg: lhs, op, threshold: parseInt(rhs, 10) };
+    }
+    return { kind: 'formula_cmp', textArg: `(${lhs}) - (${rhs})`, op, threshold: 0 };
+  }
+
+  logs.push({ level: 'warn', msg: `${ctx}：未能识别简写条件「${t}」，已按公式条件 >0 兜底` });
+  return { kind: 'formula_cmp', textArg: t, op: '>', threshold: 0 };
+}
+
+function compileSteps(rawList, logs, ctx) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  rawList.forEach((raw, idx) => {
+    const compiled = compileOneStep(raw, logs, `${ctx}#${idx + 1}`);
+    if (Array.isArray(compiled)) compiled.forEach(x => out.push(x));
+    else if (compiled) out.push(compiled);
+  });
+  return out;
+}
+
+function compileOneStep(raw, logs, ctx) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  // ── A. 标准 v3 步骤对象（含 kind 字段）直通并宽容支持中文 buff 名 / 字符串公式 ──
+  if (raw.kind) {
+    const s = Object.assign({}, raw);
+    if (s.buff != null && s.buffId == null) { s.buffId = resolveBuffId(s.buff, logs, ctx); delete s.buff; }
+    if (typeof s.buffId === 'string') s.buffId = resolveBuffId(s.buffId, logs, ctx);
+    if (s.amount !== undefined) s.amount = compileValueExpr(s.amount, logs, ctx);
+    if (s.countExpr !== undefined) s.countExpr = compileValueExpr(s.countExpr, logs, ctx);
+    if (s.randomMaxExpr !== undefined) s.randomMaxExpr = compileValueExpr(s.randomMaxExpr, logs, ctx);
+    if (s.condition !== undefined) s.condition = compileCondition(s.condition, logs, ctx);
+    if ((s.timing === 'on_gain' || s.timing === 'enemy_on_gain') && s.filterName) s.filterName = normalizeGainFilter(s.filterName, logs, ctx);
+    if (Array.isArray(s.thenSteps)) s.thenSteps = compileSteps(s.thenSteps, logs, ctx + '.then');
+    if (Array.isArray(s.elseSteps)) s.elseSteps = compileSteps(s.elseSteps, logs, ctx + '.else');
+    return s;
+  }
+
+  // ── B. AI 精简简写语法转译为标准 v3 ───────────────────────────────
+  const target = raw.to || raw.target;
+
+  // 1. 攻击：{ atk: 6, hits?: 2, max?: 10, ignoreDef?: true }
+  if (raw.atk !== undefined) {
+    const s = { kind: 'attack', target: target || 'enemy', amount: compileValueExpr(raw.atk, logs, ctx) };
+    if (raw.hits > 1 || raw.count > 1) s.count = Number(raw.hits || raw.count);
+    if (raw.countExpr) s.countExpr = compileValueExpr(raw.countExpr, logs, ctx);
+    if (raw.max > 0 || raw.randomMax > 0) s.randomMax = Number(raw.max || raw.randomMax);
+    if (raw.ignoreDef) s.ignoreDef = true;
+    if (raw.qiShiMult > 1) s.qiShiMult = Number(raw.qiShiMult);
+    if (raw.jianYiMult > 1) s.jianYiMult = Number(raw.jianYiMult);
+    return s;
+  }
+  // 2. 加防：{ def: 10 }
+  if (raw.def !== undefined) return { kind: 'def', target: target || 'self', amount: compileValueExpr(raw.def, logs, ctx) };
+  // 3. 灵气：{ anima: 2 } / { qi: 2 }
+  if (raw.anima !== undefined || raw.qi !== undefined)
+    return { kind: 'anima', target: target || 'self', amount: compileValueExpr(raw.anima !== undefined ? raw.anima : raw.qi, logs, ctx) };
+  // 4. 恢复生命：{ heal: 8 }
+  if (raw.heal !== undefined) return { kind: 'heal', target: target || 'self', amount: compileValueExpr(raw.heal, logs, ctx) };
+  // 5. 生命上限：{ maxHp: 6 }
+  if (raw.maxHp !== undefined) return { kind: 'max_hp', target: target || 'self', amount: compileValueExpr(raw.maxHp, logs, ctx) };
+  // 6. 生命及上限+X（自动展开为 max_hp + heal 两条！）
+  if (raw.hpMax !== undefined) {
+    const amt = compileValueExpr(raw.hpMax, logs, ctx);
+    return [
+      { kind: 'max_hp', target: target || 'self', amount: amt },
+      { kind: 'heal', target: target || 'self', amount: JSON.parse(JSON.stringify(amt)) }
+    ];
+  }
+  // 7. 减生命及上限：{ loseHpMax: 5 }
+  if (raw.loseHpMax !== undefined) return { kind: 'lose_hp_max_hp', target: target || 'enemy', amount: compileValueExpr(raw.loseHpMax, logs, ctx) };
+  // 8. 造成伤害(可防挡)：{ dmg: 6 }；失去生命(无视防)：{ loseHp: 6 }
+  if (raw.dmg !== undefined) return { kind: 'direct_damage', target: target || 'enemy', scope: 'hit_def', amount: compileValueExpr(raw.dmg, logs, ctx) };
+  if (raw.loseHp !== undefined) return { kind: 'direct_damage', target: target || 'enemy', scope: 'reduce_hp', amount: compileValueExpr(raw.loseHp, logs, ctx) };
+  // 9. 体魄 / 体魄上限
+  if (raw.tipo !== undefined) return { kind: 'tipo', target: target || 'self', amount: compileValueExpr(raw.tipo, logs, ctx) };
+  if (raw.maxTipo !== undefined) return { kind: 'max_tipo', target: target || 'self', amount: compileValueExpr(raw.maxTipo, logs, ctx) };
+  // 10. Buff / 负面：{ buff: "内伤", n: 2, to: "enemy", raiseTo?: true }
+  if (raw.buff !== undefined) {
+    const bid = resolveBuffId(raw.buff, logs, ctx);
+    const isDebuff = [100,101,102,103,104,105,267,268,321,561,590,612].includes(bid);
+    const s = { kind: 'buff', target: target || (isDebuff ? 'enemy' : 'self'), buffId: bid || 6, amount: compileValueExpr(raw.n !== undefined ? raw.n : (raw.amount !== undefined ? raw.amount : 1), logs, ctx) };
+    if (raw.raiseTo) s.raiseTo = true;
+    if (raw.noOverflowDef) s.noOverflowDef = true;
+    if (raw.max > 0 || raw.randomMax > 0) s.randomMax = Number(raw.max || raw.randomMax);
+    if (raw.maxExpr || raw.randomMaxExpr) s.randomMaxExpr = compileValueExpr(raw.maxExpr || raw.randomMaxExpr, logs, ctx);
+    return s;
+  }
+  if (raw.removeBuff !== undefined) return { kind: 'remove_buff', target: target || 'self', buffId: resolveBuffId(raw.removeBuff, logs, ctx) || 6, amount: { base: 1 } };
+  // 11. 再次行动：{ again: true }
+  if (raw.again) return { kind: 'action_again', target: 'self', amount: { base: 1 } };
+  // 12. 成长：{ growth: 3 }
+  if (raw.growth !== undefined) return { kind: 'growth', target: 'self', amount: compileValueExpr(raw.growth, logs, ctx) };
+  // 13. 减伤次数盾：{ reduceDmg: 5, hits: 2 }
+  if (raw.reduceDmg !== undefined) {
+    const s = { kind: 'damage_reduce', target: target || 'self', count: Number(raw.hits || raw.count || 1), amount: compileValueExpr(raw.reduceDmg, logs, ctx) };
+    if (raw.turns > 0) s.durationTurns = Number(raw.turns);
+    return s;
+  }
+  // 14. 激活后1格五行 / 激活未攻击牌五行 / 加星位 / 反转出牌
+  if (raw.activateNextWuXing) return { kind: 'activate_next_wuxing', target: 'self' };
+  if (raw.activateUnattackedWuXing) return { kind: 'activate_unattacked_wuxing', target: 'self' };
+  if (raw.addXingWei !== undefined) {
+    const s = { kind: 'add_xingwei', target: 'self', amount: { base: 1 } };
+    if (raw.addXingWei === 'next' || raw.addXingWei === 'prev') s.scope = raw.addXingWei;
+    return s;
+  }
+  if (raw.reverseOrder) return { kind: 'reverse_order', target: target || 'self', amount: { base: 0 } };
+  // 15. 跳过下 N 张牌：{ skipCard: 1, to: "self" }
+  if (raw.skipCard !== undefined) return { kind: 'skip_next_card', target: target || 'self', amount: compileValueExpr(raw.skipCard, logs, ctx) };
+  // 16. 停止回合：{ skipTurn: 1 }
+  if (raw.skipTurn !== undefined) return { kind: 'skip_turn', target: target || 'enemy', amount: compileValueExpr(raw.skipTurn, logs, ctx) };
+  // 17. 本牌攻修正 / 转化：{ cardAtkMod: "last_delta * 4" }
+  if (raw.cardAtkMod !== undefined) {
+    const s = { kind: 'card_atk_mod', scope: raw.convertPer ? 'convert_hp_max' : 'add_atk', amount: compileValueExpr(raw.cardAtkMod, logs, ctx) };
+    if (raw.convertPer) s.count = Number(raw.convertPer);
+    return s;
+  }
+  // 18. 属性视为 Buff：{ statAlias: "anima", as: "水势", turns: 3 }
+  if (raw.statAlias !== undefined) {
+    return { kind: 'stat_alias', target: target || 'self', spendResource: String(raw.statAlias), buffId: resolveBuffId(raw.as || raw.buffId, logs, ctx) || 10, durationTurns: Number(raw.turns || raw.durationTurns || 0) };
+  }
+  // 19. 耗灵改耗资源：{ costSub: "木灵", res: "buff", buff: "加攻", n: 1, turns: 3 }
+  if (raw.costSub !== undefined) {
+    const s = { kind: 'cost_sub', filterName: String(raw.costSub || ''), spendResource: String(raw.res || 'buff'), amount: compileValueExpr(raw.n !== undefined ? raw.n : 1, logs, ctx), durationTurns: Number(raw.turns || 0) };
+    if (s.spendResource === 'buff') s.buffId = resolveBuffId(raw.buffId || raw.as || '加攻', logs, ctx) || 2;
+    return s;
+  }
+  // 20. 条件 IF：{ if: "连云", then: [...], else?: [...] }
+  if (raw.if !== undefined) {
+    const s = { kind: 'if', condition: compileCondition(raw.if, logs, ctx), thenSteps: compileSteps(raw.then || raw.thenSteps || [], logs, ctx + '.then') };
+    const el = compileSteps(raw.else || raw.elseSteps || [], logs, ctx + '.else');
+    if (el.length) s.elseSteps = el;
+    return s;
+  }
+  // 21. 消耗资源分支：{ spend: "灵气"|"体魄"|"水势", n: 1, mode?: "exact"|"upto", then: [...] }
+  if (raw.spend !== undefined) {
+    const resMap = { '灵气':'anima', 'anima':'anima', 'qi':'anima', '体魄':'tipo', 'tipo':'tipo', '生命':'hp', 'hp':'hp', '防御':'def', 'def':'def' };
+    const sp = String(raw.spend).trim();
+    const res = resMap[sp] || resMap[sp.toLowerCase()] || 'buff';
+    const s = {
+      kind: 'spend', spendResource: res, spendMode: raw.mode === 'upto' ? 'upto' : 'exact',
+      amount: compileValueExpr(raw.n !== undefined ? raw.n : (raw.amount !== undefined ? raw.amount : 1), logs, ctx),
+      thenSteps: compileSteps(raw.then || raw.thenSteps || [], logs, ctx + '.then')
+    };
+    if (res === 'buff') s.buffId = resolveBuffId(sp, logs, ctx) || 1;
+    const el = compileSteps(raw.else || raw.elseSteps || [], logs, ctx + '.else');
+    if (el.length) s.elseSteps = el;
+    return s;
+  }
+  // 22. 重复 N 次：{ repeat: 3, then: [...] }
+  if (raw.repeat !== undefined) {
+    return { kind: 'repeat', amount: compileValueExpr(raw.repeat, logs, ctx), thenSteps: compileSteps(raw.then || raw.thenSteps || [], logs, ctx + '.then') };
+  }
+  // 23. 下张牌附魔：{ enchantNext: "崩拳", hits?: 1, beforeCard?: true, then: [...] }
+  if (raw.enchantNext !== undefined) {
+    const s = {
+      kind: 'enchant_next', filterName: raw.enchantNext === true ? '' : String(raw.enchantNext || ''),
+      count: Number(raw.hits || raw.count || 1), passThroughLianBeng: raw.passThroughLianBeng !== false,
+      thenSteps: compileSteps(raw.then || raw.thenSteps || [], logs, ctx + '.then')
+    };
+    if (raw.beforeCard) s.beforeCard = true;
+    return s;
+  }
+  // 24. 下次攻击附带：{ enchantNextAtk: "min(8, self_anima * 2)", filter?: "崩拳", hits?: 1, then?: [...] }
+  if (raw.enchantNextAtk !== undefined) {
+    const s = {
+      kind: 'enchant_next_attack', count: Number(raw.hits || raw.count || 1),
+      amount: compileValueExpr(raw.enchantNextAtk, logs, ctx), passThroughLianBeng: raw.passThroughLianBeng !== false
+    };
+    if (raw.filter || raw.filterName) s.filterName = String(raw.filter || raw.filterName);
+    if (raw.ignoreDef) s.ignoreDef = true;
+    if (raw.then || raw.thenSteps) s.thenSteps = compileSteps(raw.then || raw.thenSteps, logs, ctx + '.then');
+    return s;
+  }
+  // 25. 挂起限时/限次触发器：{ addTrigger: "on_def_loss"|"on_gain"|"before_card"|"enemy_after_card", filter?: "...", n?: 3, turns?: 3, max?: 1, then: [...] }
+  if (raw.addTrigger !== undefined) {
+    const timing = String(raw.addTrigger);
+    const s = {
+      kind: 'add_trigger', timing,
+      amount: compileValueExpr(raw.n !== undefined ? raw.n : (raw.amount !== undefined ? raw.amount : 0), logs, ctx),
+      thenSteps: compileSteps(raw.then || raw.thenSteps || [], logs, ctx + '.then')
+    };
+    if (raw.filter || raw.filterName) {
+      const f = String(raw.filter || raw.filterName);
+      s.filterName = (timing === 'on_gain' || timing === 'enemy_on_gain') ? normalizeGainFilter(f, logs, ctx) : f;
+    }
+    if (raw.turns > 0 || raw.durationTurns > 0) s.durationTurns = Number(raw.turns || raw.durationTurns);
+    if (raw.max > 0 || raw.maxTriggers > 0) s.maxTriggers = Number(raw.max || raw.maxTriggers);
+    if (raw.sharedKey) s.sharedKey = String(raw.sharedKey);
+    return s;
+  }
+
+  logs.push({ level: 'err', msg: `${ctx}：无法识别的步骤对象 ${JSON.stringify(raw).slice(0, 90)}` });
+  return null;
+}
+
+function compileTriggerHook(raw, logs, ctx) {
+  if (!raw || typeof raw !== 'object') return null;
+  const timingMap = { 'gain':'on_gain', 'def_loss':'on_def_loss', 'hit':'on_hit', 'wound':'on_wound' };
+  const rawTiming = String(raw.timing || raw.on || 'turn_start');
+  const timing = timingMap[rawTiming] || rawTiming;
+  const out = {
+    timing,
+    maxTriggers: Number(raw.maxTriggers || raw.max || 0),
+    steps: compileSteps(raw.steps || raw.then || [], logs, ctx + '.steps')
+  };
+  const f = raw.filterName !== undefined ? raw.filterName : raw.filter;
+  if (f) out.filterName = (timing === 'on_gain' || timing === 'enemy_on_gain') ? normalizeGainFilter(String(f), logs, ctx) : String(f);
+  if (raw.durationTurns > 0 || raw.turns > 0) out.durationTurns = Number(raw.durationTurns || raw.turns);
+  if (raw.threshold > 1) out.threshold = Number(raw.threshold);
+  if (raw.sharedKey) out.sharedKey = String(raw.sharedKey);
+  if (raw.passiveInDeck || raw.passive) out.passiveInDeck = true;
+  return out;
+}
+
+function compileStarPlan(raw, logs, ctx) {
+  if (!raw || typeof raw !== 'object') return { onPlay: [], triggers: [] };
+  if (Array.isArray(raw)) return { onPlay: compileSteps(raw, logs, ctx), triggers: [] };
+  const out = {
+    onPlay: compileSteps(raw.onPlay || raw.play || [], logs, ctx + '.onPlay'),
+    triggers: (raw.triggers || []).map((t, i) => compileTriggerHook(t, logs, `${ctx}.trig#${i + 1}`)).filter(Boolean)
+  };
+  if (raw.chargeQi > 0) out.chargeQi = Number(raw.chargeQi);
+  if (raw.exhaustUses > 0) out.exhaustUses = Number(raw.exhaustUses);
+  if (raw.isLianBengPassThrough) out.isLianBengPassThrough = true;
+  if (raw.isPassiveCard) out.isPassiveCard = true;
+  if (Array.isArray(raw.onOpening) && raw.onOpening.length) out.onOpening = compileSteps(raw.onOpening, logs, ctx + '.onOpening');
+  if (Array.isArray(raw.onRefine) && raw.onRefine.length) out.onRefine = compileSteps(raw.onRefine, logs, ctx + '.onRefine');
+  if (Array.isArray(raw.costWaives) && raw.costWaives.length) {
+    out.costWaives = raw.costWaives.map((w, i) => {
+      const cw = { waiveTarget: w.waiveTarget || 'anima', condition: compileCondition(w.condition, logs, `${ctx}.waive#${i + 1}`) };
+      if (w.reduceAmount !== undefined) cw.reduceAmount = compileValueExpr(w.reduceAmount, logs, `${ctx}.waive#${i + 1}`);
+      return cw;
+    });
+  }
+  if (Array.isArray(raw.modifiers) && raw.modifiers.length) {
+    out.modifiers = raw.modifiers.map(m => {
+      const x = Object.assign({}, m);
+      if (x.buff != null && x.buffId == null) { x.buffId = resolveBuffId(x.buff, logs, ctx); delete x.buff; }
+      return x;
+    });
+  }
+  if (Array.isArray(raw.replaces) && raw.replaces.length) {
+    out.replaces = raw.replaces.map((r, i) => {
+      const x = Object.assign({}, r);
+      if (x.sourceBuff != null && x.sourceBuffId == null) { x.sourceBuffId = resolveBuffId(x.sourceBuff, logs, ctx); delete x.sourceBuff; }
+      x.steps = compileSteps(x.steps || [], logs, `${ctx}.rep#${i + 1}`);
+      return x;
+    });
+  }
+  if (Array.isArray(raw.potencies) && raw.potencies.length) out.potencies = raw.potencies;
+  return out;
+}
+
+function compileAiPatchItem(item, logs) {
+  const label = item.name || item.id || '未命名';
+  const src = item.gameplayEffects || item;
+  const g = {
+    effectVersion: 3,
+    autoGenerateDesc: !!src.autoGenerateDesc,
+    lv1: compileStarPlan(src.lv1, logs, label + '.lv1'),
+    lv2: compileStarPlan(src.lv2, logs, label + '.lv2'),
+    lv3: compileStarPlan(src.lv3, logs, label + '.lv3')
+  };
+  if (src.nativeSubcategoryOverride > 0) g.nativeSubcategoryOverride = Number(src.nativeSubcategoryOverride);
+  return g;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 3. 页面交互：载入卡面、生成提示词、转译合并与导出
+// ═══════════════════════════════════════════════════════════════════════
+let faceCards = [];
+let checkedIdx = new Set();
+let lastMergedJson = '';
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2500);
+}
+function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function extractCardsArray(parsed) {
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && Array.isArray(parsed.cards)) return parsed.cards;
+  if (parsed && typeof parsed === 'object') return [parsed];
+  return [];
+}
+
+function cardHasEffects(c) {
+  const g = c && c.gameplayEffects;
+  if (!g) return false;
+  return ['lv1','lv2','lv3'].some(k => {
+    const p = g[k];
+    return p && ((p.onPlay && p.onPlay.length) || (p.triggers && p.triggers.length) || (p.onOpening && p.onOpening.length) || (p.onRefine && p.onRefine.length));
+  });
+}
+
+function onFaceFile(inp) {
+  const f = inp.files && inp.files[0]; inp.value = ''; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { document.getElementById('txtFaceJson').value = String(rd.result || ''); parseFaceJson(); };
+  rd.readAsText(f, 'utf-8');
+}
+
+function parseFaceJson() {
+  const txt = (document.getElementById('txtFaceJson').value || '').trim();
+  if (!txt) { toast('请先载入或粘贴卡面 JSON'); return; }
+  try {
+    const parsed = JSON.parse(txt);
+    const list = extractCardsArray(parsed);
+    if (!list.length) throw new Error('未找到任何卡牌对象');
+    faceCards = list;
+    checkedIdx = new Set(faceCards.map((_, i) => i));
+    renderFaceTable();
+    buildPromptOnly();
+    toast(`已载入 ${faceCards.length} 张卡面`);
+  } catch (e) {
+    toast('卡面 JSON 解析失败：' + e.message);
+  }
+}
+
+function selectCardsMode(mode) {
+  checkedIdx.clear();
+  if (mode === 'all') faceCards.forEach((_, i) => checkedIdx.add(i));
+  else if (mode === 'noeff') faceCards.forEach((c, i) => { if (!cardHasEffects(c)) checkedIdx.add(i); });
+  renderFaceTable();
+  buildPromptOnly();
+}
+
+function renderFaceTable() {
+  const tb = document.getElementById('faceTbody');
+  document.getElementById('faceSummary').textContent = `共 ${faceCards.length} 张，已勾选 ${checkedIdx.size} 张`;
+  if (!faceCards.length) { tb.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:18px;">暂无卡牌</td></tr>'; return; }
+  tb.innerHTML = faceCards.map((c, i) => {
+    const hasE = cardHasEffects(c);
+    const cost = (c.animaCost > 0 ? `${c.animaCost}灵` : '') + (c.hpCost > 0 ? `${c.hpCost}血` : '') || '0费';
+    const d1 = String(c.descLv1 || '').replace(/\n/g, ' / ').slice(0, 38);
+    return `<tr>
+      <td><input type="checkbox" ${checkedIdx.has(i)?'checked':''} onchange="toggleCard(${i},this.checked)" /></td>
+      <td><b>${esc(c.name||'未命名')}</b><div class="muted">${esc(c.id||'')}</div></td>
+      <td>${esc(REALM_CN[c.realm]||c.realm||'')}·${esc(SECT_CN[c.sect]||c.sect||'')}</td>
+      <td>${esc(cost)}</td>
+      <td>${hasE?'<span class="tag ok">已有</span>':'<span class="tag warn">待生成</span>'}</td>
+      <td class="muted">${esc(d1)}</td>
+    </tr>`;
+  }).join('');
+}
+function toggleCard(i, on) { if (on) checkedIdx.add(i); else checkedIdx.delete(i); renderFaceTable(); buildPromptOnly(); }
+
+function buildPromptText() {
+  const picked = faceCards.filter((_, i) => checkedIdx.has(i));
+  const summary = picked.map(c => ({
+    id: c.id || '',
+    name: c.name || '',
+    cardType: c.cardType || 'Normal',
+    animaCost: c.animaCost || 0,
+    hpCost: c.hpCost || 0,
+    actionAgain: !!c.actionAgain,
+    descLv1: c.descLv1 || '',
+    descLv2: c.descLv2 || '',
+    descLv3: c.descLv3 || ''
+  }));
+  return `你是《弈仙牌》ArenaCardDiy v0.7.0 自定义卡牌效果编译器。请根据下方每张卡牌的 1/2/3 级描述，输出纯 JSON（不要改写卡面与立绘字段，只输出 {"cards":[...]} 效果补丁）。
+
+【输出 JSON 结构】
+{
+  "cards": [
+    {
+      "id": "原卡id",
+      "name": "原卡名",
+      "lv1": { "onPlay": [ ...步骤... ], "triggers": [ ...可选持续触发器... ] },
+      "lv2": { "onPlay": [ ... ], "triggers": [] },
+      "lv3": { "onPlay": [ ... ], "triggers": [] }
+    }
+  ]
+}
+
+【可用步骤简写（数值均可写数字或公式字符串，如 "2 + (self_lianyun + self_yunhai) * 2"）】
+- 攻击：{ "atk": 6, "hits": 2, "max": 10, "ignoreDef": false }（hits/max/ignoreDef 省略为默认；若牌面写「每有1灵气多2攻上限8」，可直接用标准对象 {"base":8,"scaleSource":"self_anima","scaleNumerator":2,"scaleCap":8} 或公式 "8 + min(8, self_anima * 2)"）
+- 加防/灵气/回血/体魄/体魄上限：{ "def": 6 } / { "anima": 2 } / { "heal": 8 } / { "tipo": 2 } / { "maxTipo": 2 }
+- 生命及上限+X：{ "hpMax": 12 }（自动展开为 max_hp + heal）；仅上限：{ "maxHp": 6 }；减生命及上限：{ "loseHpMax": 5 }
+- 造成伤害(可防挡)：{ "dmg": "self_anima * 2" }；失去生命(无视防)：{ "loseHp": "last_delta" }
+- Buff/负面（直接写中文名）：{ "buff": "内伤", "n": 2, "to": "enemy", "raiseTo": false }
+  常用正面：剑意/加攻/卦象/星力/护体/临时护体/锋锐/铁骨/水势/身法/气势/云海/木刺/碎防/焦土/下回合加防/下次加灵气多加/下次加攻多加/下次加剑意多加/下张牌算作狂剑
+  常用负面：内伤/虚弱/破绽/减攻/困缚/外伤/无法行动/内伤多触发
+  原生计数 Buff：累计加生命(313)/本回合失防计数(806)/累计加身法(810)/连云计数(304)/激活水灵(239)
+- 再次行动：{ "again": true }（若牌面已勾选无条件 actionAgain:true 可不重复写）
+- 减伤次数盾：{ "reduceDmg": 5, "hits": 2 }（下 N 次受攻击/伤害减 X 最低为 1）
+- 激活后1格五行：{ "activateNextWuXing": true }；激活未攻击牌所属五行（每种限1次，结果写 last_delta）：{ "activateUnattackedWuXing": true }；加星位：{ "addXingWei": "self"|"next"|"prev" }；反转出牌：{ "reverseOrder": true }
+- 跳过下N张牌：{ "skipCard": 1, "to": "self" }（自动写入 last_delta=被跳过牌星级，且条件 "跳过:星弈" 可检测牌名）
+- 条件分支：{ "if": "条件", "then": [...], "else": [...] }
+  可用简写条件："连云" / "先机" / "先手" / "后招" / "星位" / "奇数格" / "偶数格" / "击伤" / "水灵" / "火灵|土灵" / "相邻:剑阵" / "跳过:星弈" / "10%" / "!10%" / "last_delta == 3" / "公式:self_xingli * 4 >= enemy_hp" / "公式:self_hp <= enemy_hp"
+- 消耗资源分支：{ "spend": "灵气"|"体魄"|"水势"|"加攻", "n": 1, "mode": "exact"|"upto", "then": [...] }（实际消耗量写入 last_delta；mode="upto" 且 n=0 表示消耗全部）
+- 本牌攻修正：{ "cardAtkMod": "last_delta * 4" }（必须写在 { "atk": ... } 之前！）
+- Buff 支持随机上限与防气势溢出转防：{ "buff": "星力", "n": 1, "maxExpr": "3 + last_delta * 2" } / { "buff": "气势", "n": "floor(self_tipo/10)", "noOverflowDef": true }（溢出量写入 last_delta）
+- 下张牌附魔：{ "enchantNext": "崩拳", "hits": 1, "beforeCard": true, "then": [...] }（beforeCard=true 在出牌前结算，支持 enchant_gap）
+- 下次攻击附带：{ "enchantNextAtk": { "base":0, "scaleSource":"self_anima", "scaleNumerator":2, "scaleCap":8 }, "filter": "崩拳" }
+- 挂起限时/限次触发器：{ "addTrigger": "turn_start_after_def"|"turn_end"|"on_def_loss"|"on_gain"|"enemy_on_gain"|"before_attacked"|"before_card"|"after_card"|"enemy_after_card", "filter": "灵气|星力"|"耗生命"|"耗尽灵气", "n": 3, "turns": 1, "max": 1, "sharedKey": "key", "then": [...] }
+- 持续触发器（放 triggers 数组）：{ "on": "gain"|"enemy_on_gain"|"before_card"|"after_card"|"turn_start"|"turn_start_after_def"|"turn_end"|"on_hit"|"on_wound"|"before_attacked", "filter": "剑意"|"卦象"|"猫", "steps": [...] }
+
+【可用公式变量】
+self_hp, enemy_hp, self_max_hp, enemy_max_hp, self_def, enemy_def, self_anima, enemy_anima, self_tipo, self_tipo_max, self_debuff, enemy_debuff, both_debuff, self_jianyi, self_jiagong, self_guaxiang, self_xingli, self_qishi, self_yunhai, self_shuishi, self_shenfa, self_lianyun, self_jiaotu, add_hp_count, turn_def_lost, gained_shenfa, last_delta, growth, kuangjian, unique_lingjian, last_card_attacked, enemy_last_card_attacked, recent_unattacked_2, turn_attacks, turn_plays, prev_turn_def_gained, enchant_gap, self_buff(id), enemy_buff(id), min(a,b), max(a,b), floor(a), ceil(a)
+
+【待生成卡牌列表（共 ${summary.length} 张）】
+${JSON.stringify(summary, null, 2)}
+
+请只输出合法 JSON，勿省略任何已列出卡牌的 lv1/lv2/lv3。`;
+}
+
+function buildPromptOnly() {
+  const txt = buildPromptText();
+  document.getElementById('txtPrompt').value = txt;
+  document.getElementById('promptStat').textContent = `已选 ${checkedIdx.size} 张 · 约 ${txt.length} 字符`;
+}
+async function buildAndCopyPrompt() {
+  if (!checkedIdx.size) { toast('请先在左侧载入并勾选至少 1 张牌'); return; }
+  buildPromptOnly();
+  const txt = document.getElementById('txtPrompt').value;
+  try { await navigator.clipboard.writeText(txt); toast('已复制完整 AI 提示词，直接粘贴给 AI 即可！'); }
+  catch (_) { document.getElementById('txtPrompt').select(); document.execCommand('copy'); toast('已复制完整 AI 提示词'); }
+}
+
+function extractJsonBlock(rawText) {
+  const s = String(rawText || '').trim();
+  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fence ? fence[1].trim() : s;
+  const firstObj = candidate.indexOf('{');
+  const firstArr = candidate.indexOf('[');
+  let start = -1;
+  if (firstObj >= 0 && (firstArr < 0 || firstObj < firstArr)) start = firstObj;
+  else if (firstArr >= 0) start = firstArr;
+  if (start < 0) throw new Error('未在文本中找到 JSON 对象或数组');
+  const endChar = candidate[start] === '[' ? ']' : '}';
+  const end = candidate.lastIndexOf(endChar);
+  if (end <= start) throw new Error('JSON 括号不完整');
+  return JSON.parse(candidate.slice(start, end + 1));
+}
+
+function runTranspileAndMerge() {
+  const logs = [];
+  const aiRaw = (document.getElementById('txtAiOutput').value || '').trim();
+  if (!aiRaw) { toast('请先粘贴 AI 生成的效果 JSON'); return; }
+
+  let aiParsed;
+  try { aiParsed = extractJsonBlock(aiRaw); }
+  catch (e) {
+    renderLogs([{ level: 'err', msg: 'AI 输出 JSON 解析失败：' + e.message }]);
+    return;
+  }
+
+  const patchItems = extractCardsArray(aiParsed);
+  if (!patchItems.length) {
+    renderLogs([{ level: 'err', msg: 'AI 输出中未找到任何卡牌效果条目' }]);
+    return;
+  }
+
+  // 若左侧未载入原卡面，也可直接把 AI 补丁作为独立卡转译预览；若已载入则无损合并到原卡面！
+  const outCards = faceCards.length
+    ? faceCards.map(c => JSON.parse(JSON.stringify(c)))
+    : [];
+
+  let mergedCount = 0, addedStandalone = 0;
+  patchItems.forEach((item, idx) => {
+    const compiled = compileAiPatchItem(item, logs);
+    const idKey = (item.id || '').trim().toLowerCase();
+    const nameKey = (item.name || '').trim();
+    let target = null;
+    if (outCards.length) {
+      if (idKey) target = outCards.find(c => String(c.id || '').trim().toLowerCase() === idKey);
+      if (!target && nameKey) target = outCards.find(c => String(c.name || '').trim() === nameKey);
+    }
+    if (target) {
+      target.schemaVersion = 4;
+      target.enabledInArena = target.enabledInArena !== false;
+      target.sourceCardDiyId = target.sourceCardDiyId || target.id || '';
+      target.gameplayEffects = compiled;
+      mergedCount++;
+      const s1 = compiled.lv1.onPlay.length + compiled.lv1.triggers.length;
+      const s2 = compiled.lv2.onPlay.length + compiled.lv2.triggers.length;
+      const s3 = compiled.lv3.onPlay.length + compiled.lv3.triggers.length;
+      logs.push({ level: 'ok', msg: `✓ 合并「${target.name}」成功（Lv1:${s1} / Lv2:${s2} / Lv3:${s3} 条积木，卡面立绘与坐标 100% 保留）` });
+    } else if (!faceCards.length) {
+      const card = Object.assign({
+        schemaVersion: 4, id: item.id || ('ai_' + (idx + 1)), name: item.name || ('自制牌' + (idx + 1)),
+        cardKind: 'Normal', realm: 'JinDan', starLevel: 1, sect: 'None', career: 'None',
+        cardType: item.cardType || 'Normal', subcategory: 'None', animaCost: 0, hpCost: 0,
+        actionAgain: false, autoColorNumbers: true, skinQuality: 'Normal', artCardId: 1000001,
+        descLv1: item.descLv1 || '', descLv2: item.descLv2 || '', descLv3: item.descLv3 || '',
+        enabledInArena: true
+      }, item, { gameplayEffects: compiled });
+      delete card.lv1; delete card.lv2; delete card.lv3;
+      outCards.push(card);
+      addedStandalone++;
+      logs.push({ level: 'ok', msg: `✓ 独立编译「${card.name}」成功` });
+    } else {
+      logs.push({ level: 'warn', msg: `⚠ 未在左侧卡面中找到匹配卡牌：id="${item.id || ''}" name="${item.name || ''}"，已跳过` });
+    }
+  });
+
+  const pack = { schemaVersion: 4, arenaCardDiyVersion: 3, cards: outCards };
+  const pretty = document.getElementById('chkPretty').checked;
+  lastMergedJson = JSON.stringify(pack, null, pretty ? 2 : 0);
+  document.getElementById('txtMergedOut').value = lastMergedJson;
+  document.getElementById('btnDownload').disabled = !outCards.length;
+  document.getElementById('btnCopyOut').disabled = !outCards.length;
+
+  const errs = logs.filter(x => x.level === 'err').length;
+  const warns = logs.filter(x => x.level === 'warn').length;
+  logs.unshift({
+    level: errs ? 'err' : (warns ? 'warn' : 'ok'),
+    msg: `汇总：共合并 ${mergedCount} 张${addedStandalone ? `、独立编译 ${addedStandalone} 张` : ''}，错误 ${errs} 条，警告 ${warns} 条（输出总计 ${outCards.length} 张，${lastMergedJson.length.toLocaleString()} 字符）`
+  });
+  renderLogs(logs);
+  toast(errs ? `转译完成但有 ${errs} 条错误，请查看下方报告` : '转译与无损合并成功！可直接下载导入工作台');
+}
+
+function renderLogs(logs) {
+  const el = document.getElementById('logBox');
+  el.innerHTML = logs.map(x => `<div class="log-${x.level}">${esc(x.msg)}</div>`).join('');
+}
+
+function downloadOutput() {
+  if (!lastMergedJson) return;
+  const blob = new Blob([lastMergedJson], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'arena_card_diy_merged.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('已下载 arena_card_diy_merged.json（可同时导入 ArenaCardDiy 与 CardDiy）');
+}
+
+async function copyOutput() {
+  if (!lastMergedJson) return;
+  try { await navigator.clipboard.writeText(lastMergedJson); toast('已复制标准双端 JSON'); }
+  catch (_) { document.getElementById('txtMergedOut').select(); document.execCommand('copy'); toast('已复制标准双端 JSON'); }
+}
+
+function loadDemoCase() {
+  const demoFaces = {
+    schemaVersion: 4,
+    cards: [
+      {
+        schemaVersion: 4, id: 'demo_jueti', name: '水灵·决堤', realm: 'JinDan', sect: 'WuXingDaoMeng',
+        cardType: 'Normal', animaCost: 1, artImagePath: 'wuxing_03_水灵决堤.png', artScale: 1.05,
+        descLv1: '14攻\n水灵：水势减半，每减1层此牌多4攻',
+        descLv2: '16攻\n水灵：水势减半，每减1层此牌多5攻',
+        descLv3: '18攻\n水灵：水势减半，每减1层此牌多6攻'
+      },
+      {
+        schemaVersion: 4, id: 'demo_cuihan', name: '金灵·淬寒泉', realm: 'HuaShen', sect: 'WuXingDaoMeng',
+        cardType: 'Normal', animaCost: 0, artImagePath: 'wuxing_07_金灵淬寒泉.png',
+        descLv1: '下1次受到的攻击或伤害减5（最低为1）\n金灵或水灵：[再次行动]',
+        descLv2: '下2次受到的攻击或伤害减5（最低为1）\n金灵或水灵：[再次行动]',
+        descLv3: '下3次受到的攻击或伤害减5（最低为1）\n金灵或水灵：[再次行动]'
+      }
+    ]
+  };
+  const demoAi = {
+    cards: [
+      {
+        id: 'demo_jueti', name: '水灵·决堤',
+        lv1: { onPlay: [{ if: '水灵', then: [{ spend: '水势', n: 'ceil(self_shuishi / 2)', mode: 'upto', then: [{ cardAtkMod: 'last_delta * 4' }] }] }, { atk: 14 }] },
+        lv2: { onPlay: [{ if: '水灵', then: [{ spend: '水势', n: 'ceil(self_shuishi / 2)', mode: 'upto', then: [{ cardAtkMod: 'last_delta * 5' }] }] }, { atk: 16 }] },
+        lv3: { onPlay: [{ if: '水灵', then: [{ spend: '水势', n: 'ceil(self_shuishi / 2)', mode: 'upto', then: [{ cardAtkMod: 'last_delta * 6' }] }] }, { atk: 18 }] }
+      },
+      {
+        id: 'demo_cuihan', name: '金灵·淬寒泉',
+        lv1: { onPlay: [{ reduceDmg: 5, hits: 1 }, { if: '金灵|水灵', then: [{ again: true }] }] },
+        lv2: { onPlay: [{ reduceDmg: 5, hits: 2 }, { if: '金灵|水灵', then: [{ again: true }] }] },
+        lv3: { onPlay: [{ reduceDmg: 5, hits: 3 }, { if: '金灵|水灵', then: [{ again: true }] }] }
+      }
+    ]
+  };
+  document.getElementById('txtFaceJson').value = JSON.stringify(demoFaces, null, 2);
+  parseFaceJson();
+  document.getElementById('txtAiOutput').value = '```json\n' + JSON.stringify(demoAi, null, 2) + '\n```';
+  runTranspileAndMerge();
+}
+
+// 拖拽文件支持
+const dz = document.getElementById('dropFace');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('over');
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { document.getElementById('txtFaceJson').value = String(rd.result || ''); parseFaceJson(); };
+  rd.readAsText(f, 'utf-8');
+});
+
+// 供 Node.js 自动化测试导出编译函数
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { compileAiPatchItem, compileSteps, compileCondition, resolveBuffId, BUFF_MAP };
+}
+</script>
+</body>
+</html>

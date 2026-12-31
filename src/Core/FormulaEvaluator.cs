@@ -286,10 +286,19 @@ namespace ArenaCardDiy.Core
 
             // 常用正面状态快捷变量
             if (name == "self_jianyi" || name == "jianyi") return s.GetBuff(false, EffectCatalog.BuffJianYi);
+            if (name == "self_jiagong" || name == "jiagong") return s.GetBuff(false, EffectCatalog.BuffJiaGong);
             if (name == "self_guaxiang" || name == "guaxiang") return s.GetBuff(false, EffectCatalog.BuffGuaXiang);
             if (name == "self_xingli" || name == "xingli") return s.GetBuff(false, EffectCatalog.BuffXingLi);
             if (name == "self_qishi" || name == "qishi") return s.GetBuff(false, EffectCatalog.BuffQiShi);
             if (name == "self_muci" || name == "muci") return s.GetBuff(false, EffectCatalog.BuffMuCi);
+            if (name == "self_yunhai" || name == "yunhai") return s.GetBuff(false, EffectCatalog.BuffYunHai);
+            if (name == "self_shuishi" || name == "shuishi") return s.GetBuff(false, EffectCatalog.BuffShuiShi);
+            if (name == "self_shenfa" || name == "shenfa") return s.GetBuff(false, EffectCatalog.BuffShenFa);
+            if (name == "self_lianyun" || name == "lianyun") return s.GetBuff(false, EffectCatalog.BuffLianYun);
+            if (name == "self_jiaotu" || name == "jiaotu") return s.GetBuff(false, EffectCatalog.BuffJiaoTu);
+            if (name == "add_hp_count") return s.GetBuff(false, EffectCatalog.BuffAddHpCount);
+            if (name == "turn_def_lost") return s.GetBuff(false, EffectCatalog.BuffBenHuiHeShiQuFangJiShu);
+            if (name == "gained_shenfa") return s.GetBuff(false, EffectCatalog.BuffJiLuJiaGuoDeShenFa);
             if (name == "self_zongzi") return s.GetZongZiCount(false);
             if (name == "enemy_zongzi") return s.GetZongZiCount(true);
 
@@ -319,6 +328,16 @@ namespace ArenaCardDiy.Core
             if (name == "played_yunjian") return s.GetKeywordPlayedCount(false, "云剑");
             if (name == "played_bengquan") return s.GetKeywordPlayedCount(false, "崩拳");
             if (name == "played_lingjian") return s.GetKeywordPlayedCount(false, "灵剑");
+            if (name == "unique_lingjian") return s.GetUniqueKeywordPlayedCount(false, "灵剑");
+            if (name == "last_card_attacked") return s.GetLastPlayedCardAttacked(false);
+            if (name == "enemy_last_card_attacked") return s.GetLastPlayedCardAttacked(true);
+            if (name == "recent_unattacked_2") return s.GetRecentUnattackedCount(false, 2);
+            if (name == "turn_attacks") return s.GetTurnAttackCount(false);
+            if (name == "enemy_turn_attacks") return s.GetTurnAttackCount(true);
+            if (name == "turn_plays") return s.GetTurnPlayCount(false);
+            if (name == "enemy_turn_plays") return s.GetTurnPlayCount(true);
+            if (name == "prev_turn_def_gained") return s.GetPrevTurnDefGained(false);
+            if (name == "enchant_gap") return s.GetEnchantGap();
             if (name == "deck_cards") return s.GetDeckKeywordCount(false, "");
             return 0.0;
         }

@@ -192,11 +192,23 @@ namespace ArenaCardDiy
         public void SaveLibraryNow()
         {
             if (Context == null) return;
+#if YX_GAME
+            // 本地完整文件持久化：彻底突破 MOD 管理器单键 256KB 上限，支持大卡组无损保存
+            if (_cardDiy != null)
+            {
+                string fullErr;
+                string fullCompact = _library.ExportAllJson(false);
+                if (!_cardDiy.TrySaveLocalLibraryFile(fullCompact, out fullErr))
+                {
+                    Context.Log.Warn("写入本地完整卡库文件失败：" + (fullErr ?? ""));
+                }
+            }
+#endif
             bool truncated;
             string compact = _library.BuildStorageJson(out truncated);
             if (truncated)
             {
-                Context.Log.Warn("自定义卡牌库序列化体积接近 256KB 上限，建议导出为 JSON 文件备份");
+                Context.Log.Info("自定义卡库体积超过 190KB，已由本地完整文件 arena_playable_library.json 无损持久化");
             }
             Context.Data.Set(LibraryDataKey, compact);
         }
@@ -225,6 +237,11 @@ namespace ArenaCardDiy
         {
             _cardDiy = new Game.CardDiyBridge(ctx);
             _cardDiy.EnsureWorkspace();
+            string localJson;
+            if (_cardDiy.TryLoadLocalLibraryFile(out localJson))
+            {
+                _library.LoadFromStorageJson(localJson);
+            }
             _registry = new Game.CustomCardRegistry(ctx, _library);
             _visualHooks = new Game.CustomCardVisualHooks(ctx, _registry, _cardDiy);
             _visualHooks.Install();

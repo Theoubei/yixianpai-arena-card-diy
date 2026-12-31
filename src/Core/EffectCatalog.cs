@@ -39,6 +39,9 @@ namespace ArenaCardDiy.Core
         public const string ActStatAlias = "stat_alias";
         public const string ActCostSub = "cost_sub";
         public const string ActAddTrigger = "add_trigger";
+        public const string ActDamageReduce = "damage_reduce";
+        public const string ActActivateNextWuXing = "activate_next_wuxing";
+        public const string ActActivateUnattackedWuXing = "activate_unattacked_wuxing";
         public const string ActMaxHp = "max_hp";
         public const string ActTiPo = "tipo";
         public const string ActMaxTiPo = "max_tipo";
@@ -173,6 +176,7 @@ namespace ArenaCardDiy.Core
         public const string ScaleGrowth = "growth";
         public const string ScalePlayCount = "play_count";
         public const string ScaleKeywordPlayed = "keyword_play_count";
+        public const string ScaleUniqueKeywordPlayed = "unique_keyword_play_count";
         public const string ScaleDeckKeyword = "deck_keyword_count";
 
         // ── 条件类型 ─────────────────────────────────────────────────────
@@ -195,6 +199,7 @@ namespace ArenaCardDiy.Core
         public const string CondSelfStatCmp = "self_stat_cmp";
         public const string CondEnemyStatCmp = "enemy_stat_cmp";
         public const string CondGuaChance = "gua_chance";
+        public const string CondFormulaCmp = "formula_cmp";
 
         // ── 比较运算符 ───────────────────────────────────────────────────
         public const string OpGe = ">=";
@@ -220,10 +225,14 @@ namespace ArenaCardDiy.Core
 
         // ── 持续/被动触发时机 ────────────────────────────────────────────
         public const string TrigTurnStart = "turn_start";
+        public const string TrigTurnStartAfterDef = "turn_start_after_def";
         public const string TrigTurnEnd = "turn_end";
         public const string TrigOnHit = "on_hit";
         public const string TrigOnWound = "on_wound";
         public const string TrigOnDefLoss = "on_def_loss";
+        public const string TrigOnGain = "on_gain";
+        public const string TrigEnemyOnGain = "enemy_on_gain";
+        public const string TrigBeforeAttacked = "before_attacked";
         public const string TrigBeforeCard = "before_card";
         public const string TrigAfterCard = "after_card";
         public const string TrigEnemyBeforeCard = "enemy_before_card";
@@ -296,6 +305,7 @@ namespace ArenaCardDiy.Core
         public const int BuffLianYun = 304;
         public const int BuffKuangJian = 305;
         public const int BuffBenLunWuShiFangYu = 310;
+        public const int BuffAddHpCount = 313;
         public const int BuffExActionAgain = 315;
         public const int BuffXiaZhangPaiLinShiShengJi = 318;
         public const int BuffXiaZhangPaiLingQiJianHao = 319;
@@ -378,8 +388,11 @@ namespace ArenaCardDiy.Core
         public const int BuffTempHuTi = 745;
         public const int BuffWanXiangJianShuiZong = 748;
         public const int BuffXiaCiQiShiDuoJia = 769;
+        public const int BuffJiaoTu = 801;
+        public const int BuffBenHuiHeShiQuFangJiShu = 806;
         public const int BuffXiaZhangBengQuanJiaLingQi = 808;
         public const int BuffBengQuanQiJing = 809;
+        public const int BuffJiLuJiaGuoDeShenFa = 810;
         public const int BuffXiaoYaoXinFa = 823;
         public const int BuffTiPo = 10023;
         public const int BuffTiPoShangXian = 10024;
@@ -439,6 +452,7 @@ namespace ArenaCardDiy.Core
             new BuffMeta(BuffSuiFang, "SuiFang", "碎防", "buff"),
             new BuffMeta(BuffTieGu, "TieGu", "铁骨", "buff"),
             new BuffMeta(BuffShuiShi, "ShuiShi", "水势", "buff"),
+            new BuffMeta(BuffJiaoTu, "JiaoTu", "焦土", "buff"),
             new BuffMeta(BuffQianDun, "QianDun", "潜遁", "buff"),
             new BuffMeta(BuffBiXie, "BiXie", "辟邪", "buff"),
             new BuffMeta(BuffShenFa, "ShenFa", "身法", "buff"),
@@ -447,7 +461,11 @@ namespace ArenaCardDiy.Core
             new BuffMeta(BuffDuanGu, "DuanGu", "锻骨", "buff"),
             new BuffMeta(BuffYunHai, "YunHai", "云海", "buff"),
             new BuffMeta(BuffJianQi, "JianQi", "剑气", "buff"),
+            new BuffMeta(BuffLianYun, "LianYun", "连云计数（原版）", "buff"),
             new BuffMeta(BuffKuangJian, "KuangJian", "狂剑计数（原版）", "buff"),
+            new BuffMeta(BuffAddHpCount, "AddHpCount", "累计加生命（原版）", "buff"),
+            new BuffMeta(BuffBenHuiHeShiQuFangJiShu, "BenHuiHeShiQuFangJiShu", "本回合失防计数（原版）", "buff"),
+            new BuffMeta(BuffJiLuJiaGuoDeShenFa, "JiLuJiaGuoDeShenFa", "累计加身法（原版）", "buff"),
             new BuffMeta(BuffJianYiLiuZhuan, "JianYiLiuZhuan", "剑意流转", "buff"),
             new BuffMeta(BuffXiaHuiHeJiaFang, "XiaHuiHeJiaFang", "下回合加防", "buff"),
             new BuffMeta(BuffHuiFu, "HuiFu", "回复", "buff"),
@@ -596,6 +614,7 @@ namespace ArenaCardDiy.Core
             if (k == ActAttack || k == ActDef || k == ActAnima || k == ActHeal
                 || k == ActDirectDamage || k == ActLoseHpMaxHp || k == ActCardAtkMod
                 || k == ActStatAlias || k == ActCostSub || k == ActAddTrigger
+                || k == ActDamageReduce || k == ActActivateNextWuXing || k == ActActivateUnattackedWuXing
                 || k == ActMaxHp || k == ActTiPo || k == ActMaxTiPo
                 || k == ActBuff || k == ActRemoveBuff || k == ActTransferBuff
                 || k == ActCleanseDebuff || k == ActHalveDebuffs
@@ -726,7 +745,7 @@ namespace ArenaCardDiy.Core
                 || s == ScaleSelfZongZiCount || s == ScaleEnemyZongZiCount
                 || s == ScaleSlotIndex || s == ScaleTurnNumber
                 || s == ScaleLastDelta || s == ScaleGrowth || s == ScalePlayCount
-                || s == ScaleKeywordPlayed || s == ScaleDeckKeyword)
+                || s == ScaleKeywordPlayed || s == ScaleUniqueKeywordPlayed || s == ScaleDeckKeyword)
             {
                 return s;
             }
@@ -744,7 +763,7 @@ namespace ArenaCardDiy.Core
                 || k == CondWuXingActive || k == CondWounded || k == CondLastDeltaCmp
                 || k == CondSelfBuffCmp || k == CondEnemyBuffCmp
                 || k == CondSelfStatCmp || k == CondEnemyStatCmp
-                || k == CondGuaChance)
+                || k == CondGuaChance || k == CondFormulaCmp)
             {
                 return k;
             }
@@ -776,8 +795,9 @@ namespace ArenaCardDiy.Core
         {
             if (string.IsNullOrEmpty(timing)) return TrigTurnStart;
             string t = timing.Trim().ToLowerInvariant();
-            if (t == TrigTurnStart || t == TrigTurnEnd || t == TrigOnHit
-                || t == TrigOnWound || t == TrigOnDefLoss || t == TrigBeforeCard || t == TrigAfterCard
+            if (t == TrigTurnStart || t == TrigTurnStartAfterDef || t == TrigTurnEnd || t == TrigOnHit
+                || t == TrigOnWound || t == TrigOnDefLoss || t == TrigOnGain || t == TrigEnemyOnGain
+                || t == TrigBeforeAttacked || t == TrigBeforeCard || t == TrigAfterCard
                 || t == TrigEnemyBeforeCard || t == TrigEnemyAfterCard)
             {
                 return t;
@@ -881,6 +901,8 @@ namespace ArenaCardDiy.Core
             if (source == ScalePlayCount) return "本牌已打出次数";
             if (source == ScaleKeywordPlayed)
                 return string.IsNullOrEmpty(filter) ? "本场已用牌数" : ("用过「" + filter + "」次数");
+            if (source == ScaleUniqueKeywordPlayed)
+                return string.IsNullOrEmpty(filter) ? "本场用过不同牌种数" : ("用过不同「" + filter + "」种数");
             if (source == ScaleDeckKeyword)
                 return string.IsNullOrEmpty(filter) ? "卡组牌数" : ("卡组「" + filter + "」牌数");
             return "";
@@ -911,10 +933,14 @@ namespace ArenaCardDiy.Core
         public static string TimingDisplay(string timing, string filterName)
         {
             string cardTag = string.IsNullOrEmpty(filterName) ? "任意牌" : ("「" + filterName + "」牌");
+            if (timing == TrigTurnStartAfterDef) return "回合开始防减半后";
             if (timing == TrigTurnEnd) return "每回合结束时";
             if (timing == TrigOnHit) return "每次受伤时";
             if (timing == TrigOnWound) return "每次[击伤]时";
             if (timing == TrigOnDefLoss) return "失去防御时";
+            if (timing == TrigOnGain) return string.IsNullOrEmpty(filterName) ? "获得增益时" : ("获得「" + filterName + "」时");
+            if (timing == TrigEnemyOnGain) return string.IsNullOrEmpty(filterName) ? "对方获得增益时" : ("对方获得「" + filterName + "」时");
+            if (timing == TrigBeforeAttacked) return "被攻击前";
             if (timing == TrigBeforeCard) return "使用" + cardTag + "时";
             if (timing == TrigAfterCard) return string.IsNullOrEmpty(filterName) ? "每次出牌后" : ("使用" + cardTag + "后");
             if (timing == TrigEnemyBeforeCard) return "敌方使用" + cardTag + "时";

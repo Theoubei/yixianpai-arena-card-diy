@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>练习场自定义卡牌工作台 · Arena Card DIY v0.5.2</title>
+<title>练习场自定义卡牌工作台 · Arena Card DIY v0.7.0</title>
 <link rel="stylesheet" href="studio.css" />
 </head>
 <body>
 <div class="app">
   <div class="topbar">
-    <span class="brand">⚔️ 练习场自定义卡牌工作台 v0.5.2</span>
+    <span class="brand">⚔️ 练习场自定义卡牌工作台 v0.7.0</span>
     <span id="arenaPill" class="pill off">练习场：检测中…</span>
     <span id="refinedPill" class="pill warn" style="display:none;">
       <span id="refinedPillText"></span>
@@ -35,11 +35,24 @@
         <button class="sm" onclick="duplicateCard()" title="复制当前牌">复制</button>
         <button id="btnBatchMode" class="sm" onclick="toggleBatchMode()" title="批量选择与删除卡牌">管理</button>
       </div>
+      <div class="col-head" style="padding-top:4px;padding-bottom:6px;gap:5px;">
+        <select id="libSectFilter" style="flex:1;font-size:12px;" onchange="renderLibrary()">
+          <option value="ALL">全部门派</option>
+          <option value="YunLingJianZong">云灵剑宗</option>
+          <option value="QiXingGe">七星阁</option>
+          <option value="WuXingDaoMeng">五行道盟</option>
+          <option value="DuanXuanZong">锻玄宗</option>
+          <option value="None">无门派</option>
+        </select>
+        <span id="libCountBadge" class="badge">0</span>
+      </div>
       <div id="batchBar" class="batch-bar">
         <button class="xs" onclick="batchSelectAll()">全选</button>
         <button class="xs" onclick="batchInvert()">反选</button>
         <button class="xs" onclick="batchClear()">不选</button>
         <div class="spacer"></div>
+        <button id="btnBatchEn" class="xs ok" onclick="batchSetEnabled(true)" disabled>启用</button>
+        <button id="btnBatchDis" class="xs" onclick="batchSetEnabled(false)" disabled>停用</button>
         <button id="btnBatchDel" class="xs danger" onclick="batchDeleteSelected()">删除 (0)</button>
       </div>
       <div id="libList" class="col-body"></div>
@@ -178,7 +191,10 @@
                       <button class="xs purple" onclick="pickMore('enchant_next_attack')">🎯 下次攻击附带</button>
                       <button class="xs blue" onclick="pickMore('stat_alias')">💧 属性视为Buff</button>
                       <button class="xs ok" onclick="pickMore('cost_sub')">🌿 耗灵改耗资源</button>
-                      <button class="xs purple" onclick="pickMore('add_trigger')">⏱ 限时/持续触发</button>
+                      <button class="xs purple" onclick="pickMore('add_trigger')">⏱ 限时/限次触发</button>
+                      <button class="xs blue" onclick="pickMore('damage_reduce')">🛡 减伤次数盾</button>
+                      <button class="xs teal" onclick="pickMore('activate_next_wuxing')">🌊 激活后格五行</button>
+                      <button class="xs teal" onclick="pickMore('activate_unattacked_wuxing')">🥁 激活未攻五行</button>
                       <button class="xs" onclick="pickMore('spend')">💎 消耗资源分支</button>
                       <button class="xs ok" onclick="pickMore('repeat')">🔁 重复 N 次</button>
                       <button class="xs" onclick="pickMore('reverse_order')">反转顺序</button>
@@ -470,6 +486,8 @@
     <div class="modal-head"><span>导入 / 导出 JSON（与 CardDiy v0.5.0 双向兼容）</span><button class="xs" onclick="closeModal('jsonModal')">关闭</button></div>
     <div class="modal-body">
       <div class="inline" style="margin-bottom:8px;">
+        <button class="sm primary" onclick="document.getElementById('fileImportJson').click()">📂 选择本地 .json 文件</button>
+        <input id="fileImportJson" type="file" accept=".json,application/json" style="display:none" onchange="onPickImportJsonFile(this)" />
         <button class="sm" onclick="loadExportJson('selected')">载入当前卡 JSON</button>
         <button class="sm" onclick="loadExportJson('all')">载入全库 JSON</button>
         <button class="sm blue" onclick="copyJsonBox()">复制 JSON</button>
@@ -477,7 +495,13 @@
       <textarea id="txtJsonBox" rows="15" style="width:100%;font-family:Consolas,monospace;font-size:12px;"></textarea>
     </div>
     <div class="modal-foot">
-      <label class="inline" style="margin-right:auto;cursor:pointer;"><input id="chkImportReplace" type="checkbox" /> 覆盖清空现有卡库</label>
+      <label class="inline" style="margin-right:auto;font-size:12px;">导入方式：
+        <select id="selImportMode">
+          <option value="merge" selected>智能合并更新（按 ID/卡名去重，推荐）</option>
+          <option value="append">作为新卡追加</option>
+          <option value="replace">覆盖清空现有卡库</option>
+        </select>
+      </label>
       <button class="primary" onclick="doImportJson()">导入此 JSON</button>
     </div>
   </div>

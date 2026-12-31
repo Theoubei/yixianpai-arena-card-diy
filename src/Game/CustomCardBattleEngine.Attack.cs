@@ -18,12 +18,23 @@ namespace ArenaCardDiy.Game
             if (target == null || IsCharacterDead(target)) return;
 
             int hits = op.Count < 1 ? 1 : op.Count;
-            bool hasJianYiLiuZhuan = src.HasBuff(BuffType.JianYiLiuZhuan);
-            int fengRui = src.GetBuffValue(BuffType.FengRui);
+            if (op.TargetEnemy)
+            {
+                ActiveCardFrame topAtStart = _cardStack.Count > 0 ? _cardStack[_cardStack.Count - 1] : null;
+                if (topAtStart != null && topAtStart.Src == src) topAtStart.DidAttack = true;
+                if (_activeTriggers.Count > 0)
+                {
+                    FireTriggers(target, EffectCatalog.TrigBeforeAttacked, false, _playSeq, null, null, false);
+                    if (IsCharacterDead(src) || IsCharacterDead(target)) return;
+                }
+            }
+            bool hasJianYiLiuZhuan = CharHasBuff(src, BuffType.JianYiLiuZhuan);
+            int fengRui = CharGetBuffValue(src, BuffType.FengRui);
 
             for (int h = 0; h < hits; h++)
             {
                 if (IsCharacterDead(src) || IsCharacterDead(target)) break;
+                if (op.TargetEnemy) IncrementTurnAttackCount(src);
 
                 int bonusDmg = 0;
                 bool enchantIgnoreDef = false;
@@ -33,15 +44,40 @@ namespace ArenaCardDiy.Game
 
                 if (op.TargetEnemy && _activeAttackEnchants.Count > 0)
                 {
+                    ActiveCardFrame topCard = _cardStack.Count > 0 ? _cardStack[_cardStack.Count - 1] : null;
+                    bool isTopOwner = topCard != null && topCard.Src == src;
+                    CardConfig topCfg = (isTopOwner && topCard.Action != null) ? topCard.Action.cardConfig : null;
+                    bool isTopLianBeng = IsCardLianBengPassThrough(topCfg);
+                    if (isTopOwner && h == 0) topCard.AttackHitCount++;
+
                     for (int i = _activeAttackEnchants.Count - 1; i >= 0; i--)
                     {
                         ActiveAttackEnchant enc = _activeAttackEnchants[i];
                         if (enc.Owner != src) continue;
                         if (enc.RemainingCharges <= 0) { _activeAttackEnchants.RemoveAt(i); continue; }
-                        enc.RemainingCharges--;
-                        if (enc.RemainingCharges <= 0) _activeAttackEnchants.RemoveAt(i);
+                        if (!string.IsNullOrEmpty(enc.FilterName))
+                        {
+                            if (enc.RegisteredOnPlaySeq == _playSeq) continue;
+                            if (!isTopOwner || topCfg == null) continue;
+                            if (h > 0 || topCard.AttackHitCount > 1) continue;
+                            if (!MatchesCardFilter(src, topCfg, topCard.CardItem, enc.FilterName)) continue;
+                        }
+                        if (!(!string.IsNullOrEmpty(enc.FilterName) && enc.PassThroughLianBeng && isTopLianBeng))
+                        {
+                            enc.RemainingCharges--;
+                            if (enc.RemainingCharges <= 0) _activeAttackEnchants.RemoveAt(i);
+                            RefreshStatusHud(src);
+                        }
 
-                        bonusDmg += enc.BonusDamage;
+                        if (enc.BonusExpr != null)
+                        {
+                            var dynAdapter = new BattleEffectAdapter(this, src, dst, isTopOwner ? topCard.Action : null, isTopOwner ? topCard.CardItem : null, isTopOwner ? topCard : null, enc.BaseCardId);
+                            bonusDmg += EffectEvaluator.EvaluateValue(enc.BonusExpr, dynAdapter, null);
+                        }
+                        else
+                        {
+                            bonusDmg += enc.BonusDamage;
+                        }
                         if (enc.IgnoreDef) enchantIgnoreDef = true;
                         if (enc.QiShiMult > qiShiMult) qiShiMult = enc.QiShiMult;
                         if (enc.JianYiMult > jianYiMult) jianYiMult = enc.JianYiMult;
@@ -57,50 +93,50 @@ namespace ArenaCardDiy.Game
                 }
 
                 long dmg = (long)op.Value + (long)bonusDmg;
-                dmg += src.GetBuffValue(BuffType.JiaGong);
-                dmg -= src.GetBuffValue(BuffType.JianGong);
+                dmg += CharGetBuffValue(src, BuffType.JiaGong);
+                dmg -= CharGetBuffValue(src, BuffType.JianGong);
 
-                int qiShi = src.GetBuffValue(BuffType.QiShi);
+                int qiShi = CharGetBuffValue(src, BuffType.QiShi);
                 if (qiShi > 0) dmg += (long)qiShi * (long)qiShiMult;
 
-                int jianYi = src.GetBuffValue(BuffType.JianYi);
+                int jianYi = CharGetBuffValue(src, BuffType.JianYi);
                 if (jianYi > 0)
                 {
                     dmg += (long)jianYi * (long)jianYiMult;
-                    if (!hasJianYiLiuZhuan) src.RemoveBuff(BuffType.JianYi);
+                    if (!hasJianYiLiuZhuan) CharRemoveBuff(src, BuffType.JianYi);
                 }
 
                 if (dmg < 1) dmg = 1;
 
                 // 叠加原版虚弱/破绽 + 自定义虚弱/破绽倍率增减
                 double mult = 1.0;
-                if (src.HasBuff(BuffType.XuRuo) && !src.HasBuff(BuffType.WuShiXuRuo))
+                if (CharHasBuff(src, BuffType.XuRuo) && !CharHasBuff(src, BuffType.WuShiXuRuo))
                 {
-                    double xr = src.HasBuff(BuffType.YinFuYuJian) ? (src.GetBuffValue(BuffType.YinFuYuJian) / 100.0) : 0.4;
+                    double xr = CharHasBuff(src, BuffType.YinFuYuJian) ? (CharGetBuffValue(src, BuffType.YinFuYuJian) / 100.0) : 0.4;
                     xr += GetPotencyDeltaPct(src, EffectCatalog.PotencyXuRuo) / 100.0;
                     mult -= xr;
                 }
-                if (target.HasBuff(BuffType.PoZhan))
+                if (CharHasBuff(target, BuffType.PoZhan))
                 {
-                    double pz = target.HasBuff(BuffType.YinFuYuJian) ? (target.GetBuffValue(BuffType.YinFuYuJian) / 100.0) : 0.4;
+                    double pz = CharHasBuff(target, BuffType.YinFuYuJian) ? (CharGetBuffValue(target, BuffType.YinFuYuJian) / 100.0) : 0.4;
                     pz += GetPotencyDeltaPct(target, EffectCatalog.PotencyPoZhan) / 100.0;
                     mult += pz;
                 }
-                if (target.HasBuff(BuffType.QianDun)) mult -= 0.4;
+                if (CharHasBuff(target, BuffType.QianDun)) mult -= 0.4;
                 if (mult < 0.05) mult = 0.05;
 
                 double finalDouble = Math.Floor(dmg * mult + 1e-6);
                 int finalDmg = finalDouble < 1.0 ? 1 : (finalDouble > int.MaxValue ? int.MaxValue : (int)finalDouble);
 
                 bool ignoreDef = op.IgnoreDef || enchantIgnoreDef;
-                if (!ignoreDef && src.HasBuff(BuffType.WuShiFangYu))
+                if (!ignoreDef && CharHasBuff(src, BuffType.WuShiFangYu))
                 {
                     ignoreDef = true;
                     src.ModifyBuffValue(BuffType.WuShiFangYu, -1);
                 }
 
                 // 木刺（原生 645）：攻击时吸取等量生命
-                int muCi = src.GetBuffValue(BuffType.MuCi);
+                int muCi = CharGetBuffValue(src, BuffType.MuCi);
                 if (muCi > 0 && target != src)
                 {
                     target.ModifyHp(-muCi, 0f, false, 0, false);
@@ -175,10 +211,10 @@ namespace ArenaCardDiy.Game
                 frame.PendingRestoreIgnoreDef = false;
                 if (frame.Src != null)
                 {
-                    int cur = frame.Src.GetBuffValue(BuffType.WuShiFangYu);
+                    int cur = CharGetBuffValue(frame.Src, BuffType.WuShiFangYu);
                     if (cur > frame.SavedIgnoreDefStacks)
                     {
-                        frame.Src.SetBuffValue(BuffType.WuShiFangYu, frame.SavedIgnoreDefStacks);
+                        CharSetBuffValue(frame.Src, BuffType.WuShiFangYu, frame.SavedIgnoreDefStacks);
                     }
                 }
             }
@@ -334,12 +370,13 @@ namespace ArenaCardDiy.Game
             e.PlayCount++;
         }
 
-        void RecordPlayedCard(BattleCharacter owner, CardConfig cfg)
+        void RecordPlayedCard(BattleCharacter owner, CardConfig cfg, bool didAttack)
         {
             if (owner == null || cfg == null) return;
             var rec = new PlayedCardRecord();
             rec.Owner = owner;
             rec.Config = cfg;
+            rec.DidAttack = didAttack;
             _playedCards.Add(rec);
         }
 
@@ -351,7 +388,7 @@ namespace ArenaCardDiy.Game
             {
                 PlayedCardRecord rec = _playedCards[i];
                 if (rec.Owner != owner) continue;
-                if (string.IsNullOrEmpty(filterName) || MatchesCardFilter(owner, rec.Config, null, filterName))
+                if (string.IsNullOrEmpty(filterName) || MatchesCardFilter(owner, rec.Config, null, filterName, false))
                 {
                     cnt++;
                 }
@@ -359,10 +396,197 @@ namespace ArenaCardDiy.Game
             // 与原版 BuffType.KuangJian (305) 互通：若仙命/秘术直接修改了原生狂剑计数，取较大值
             if (string.Equals(filterName, "狂剑", StringComparison.Ordinal))
             {
-                int nativeKj = owner.GetBuffValue(BuffType.KuangJian);
+                int nativeKj = CharGetBuffValue(owner, BuffType.KuangJian);
                 if (nativeKj > cnt) cnt = nativeKj;
             }
             return cnt;
+        }
+
+        int GetUniqueKeywordPlayedCount(BattleCharacter owner, string filterName)
+        {
+            if (owner == null) return 0;
+            var seenNames = new List<string>();
+            for (int i = 0; i < _playedCards.Count; i++)
+            {
+                PlayedCardRecord rec = _playedCards[i];
+                if (rec.Owner != owner || rec.Config == null) continue;
+                if (!string.IsNullOrEmpty(filterName) && !MatchesCardFilter(owner, rec.Config, null, filterName, false))
+                    continue;
+                string key = !string.IsNullOrEmpty(rec.Config.name)
+                    ? rec.Config.name
+                    : N(CardFactory.GetBaseCardId(rec.Config.id));
+                bool dup = false;
+                for (int k = 0; k < seenNames.Count; k++)
+                {
+                    if (string.Equals(seenNames[k], key, StringComparison.Ordinal)) { dup = true; break; }
+                }
+                if (!dup) seenNames.Add(key);
+            }
+            return seenNames.Count;
+        }
+
+        int GetLastPlayedCardAttacked(BattleCharacter owner)
+        {
+            if (owner == null) return -1;
+            for (int i = _playedCards.Count - 1; i >= 0; i--)
+            {
+                if (_playedCards[i].Owner == owner)
+                {
+                    return _playedCards[i].DidAttack ? 1 : 0;
+                }
+            }
+            return -1;
+        }
+
+        int GetRecentUnattackedCount(BattleCharacter owner, int lookback)
+        {
+            if (owner == null || lookback <= 0) return 0;
+            int checkedCnt = 0;
+            int unattacked = 0;
+            for (int i = _playedCards.Count - 1; i >= 0 && checkedCnt < lookback; i--)
+            {
+                if (_playedCards[i].Owner != owner) continue;
+                checkedCnt++;
+                if (!_playedCards[i].DidAttack) unattacked++;
+            }
+            return unattacked;
+        }
+
+        int ActivateUnattackedWuXing(BattleCharacter owner)
+        {
+            if (owner == null) return 0;
+            bool[] found = new bool[5];
+            for (int i = 0; i < _playedCards.Count; i++)
+            {
+                PlayedCardRecord rec = _playedCards[i];
+                if (rec.Owner != owner || rec.DidAttack || rec.Config == null) continue;
+                string nm = rec.Config.name ?? "";
+                if (nm.IndexOf("金灵", StringComparison.Ordinal) >= 0) found[0] = true;
+                if (nm.IndexOf("木灵", StringComparison.Ordinal) >= 0) found[1] = true;
+                if (nm.IndexOf("水灵", StringComparison.Ordinal) >= 0) found[2] = true;
+                if (nm.IndexOf("火灵", StringComparison.Ordinal) >= 0) found[3] = true;
+                if (nm.IndexOf("土灵", StringComparison.Ordinal) >= 0) found[4] = true;
+            }
+            int[] wxBuffs = new int[]
+            {
+                EffectCatalog.BuffJiHuoJinLing,
+                EffectCatalog.BuffJiHuoMuLing,
+                EffectCatalog.BuffJiHuoShuiLing,
+                EffectCatalog.BuffJiHuoHuoLing,
+                EffectCatalog.BuffJiHuoTuLing
+            };
+            int activated = 0;
+            for (int j = 0; j < 5; j++)
+            {
+                if (!found[j]) continue;
+                owner.ModifyBuffValue((BuffType)wxBuffs[j], 1);
+                activated++;
+            }
+            return activated;
+        }
+
+        int GetCounterValue(List<CharacterCounter> list, BattleCharacter owner)
+        {
+            if (owner == null) return 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Owner == owner) return list[i].Value;
+            }
+            return 0;
+        }
+
+        void SetCounterValue(List<CharacterCounter> list, BattleCharacter owner, int val)
+        {
+            if (owner == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Owner == owner) { list[i].Value = val; return; }
+            }
+            var entry = new CharacterCounter();
+            entry.Owner = owner;
+            entry.Value = val;
+            list.Add(entry);
+        }
+
+        void AddCounterValue(List<CharacterCounter> list, BattleCharacter owner, int delta)
+        {
+            if (owner == null || delta == 0) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Owner == owner) { list[i].Value += delta; return; }
+            }
+            var entry = new CharacterCounter();
+            entry.Owner = owner;
+            entry.Value = delta;
+            list.Add(entry);
+        }
+
+        int GetTurnAttackCount(BattleCharacter owner) { return GetCounterValue(_turnAttackCounts, owner); }
+        void IncrementTurnAttackCount(BattleCharacter owner) { AddCounterValue(_turnAttackCounts, owner, 1); }
+        void ResetTurnAttackCount(BattleCharacter owner) { SetCounterValue(_turnAttackCounts, owner, 0); }
+
+        int GetTurnPlayCount(BattleCharacter owner) { return GetCounterValue(_turnPlayCounts, owner); }
+        void IncrementTurnPlayCount(BattleCharacter owner) { AddCounterValue(_turnPlayCounts, owner, 1); }
+        void ResetTurnPlayCount(BattleCharacter owner) { SetCounterValue(_turnPlayCounts, owner, 0); }
+
+        int GetPrevTurnDefGained(BattleCharacter owner) { return GetCounterValue(_prevTurnDefGained, owner); }
+        void AddCurTurnDefGained(BattleCharacter owner, int delta) { AddCounterValue(_curTurnDefGained, owner, delta); }
+        void RotateTurnDefGained(BattleCharacter owner)
+        {
+            int cur = GetCounterValue(_curTurnDefGained, owner);
+            SetCounterValue(_prevTurnDefGained, owner, cur);
+            SetCounterValue(_curTurnDefGained, owner, 0);
+        }
+
+        void AddAwaitingPostDefTurnStart(BattleCharacter owner)
+        {
+            if (owner == null) return;
+            for (int i = 0; i < _awaitingPostDefTurnStart.Count; i++)
+            {
+                if (_awaitingPostDefTurnStart[i] == owner) return;
+            }
+            _awaitingPostDefTurnStart.Add(owner);
+        }
+
+        bool ConsumeAwaitingPostDefTurnStart(BattleCharacter owner)
+        {
+            for (int i = _awaitingPostDefTurnStart.Count - 1; i >= 0; i--)
+            {
+                if (_awaitingPostDefTurnStart[i] == owner)
+                {
+                    _awaitingPostDefTurnStart.RemoveAt(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool HasSharedFiredThisTurn(BattleCharacter owner, string key)
+        {
+            for (int i = 0; i < _sharedFiredThisTurn.Count; i++)
+            {
+                if (_sharedFiredThisTurn[i].Owner == owner
+                    && string.Equals(_sharedFiredThisTurn[i].Key, key, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        void MarkSharedFiredThisTurn(BattleCharacter owner, string key)
+        {
+            if (owner == null || string.IsNullOrEmpty(key) || HasSharedFiredThisTurn(owner, key)) return;
+            var e = new SharedFireEntry();
+            e.Owner = owner;
+            e.Key = key;
+            _sharedFiredThisTurn.Add(e);
+        }
+
+        void ClearSharedFiredForOwner(BattleCharacter owner)
+        {
+            for (int i = _sharedFiredThisTurn.Count - 1; i >= 0; i--)
+            {
+                if (_sharedFiredThisTurn[i].Owner == owner) _sharedFiredThisTurn.RemoveAt(i);
+            }
         }
 
         int GetDeckKeywordCount(BattleCharacter owner, string filterName)
