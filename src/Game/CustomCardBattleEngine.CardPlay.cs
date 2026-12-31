@@ -54,7 +54,7 @@ namespace ArenaCardDiy.Game
                     {
                         CardItem head = c.GetCurrentCardInDeck();
                         if (head == null) break;
-                        if (!head.skip && head.cardConfig != null && MatchesCardFilter(c, head.cardConfig, head, filterName))
+                        if (!NativeBattle.Skipped(c, head) && head.cardConfig != null && MatchesCardFilter(c, head.cardConfig, head, filterName))
                             break;
                         CardItem moved = c.ShiftCard();
                         if (moved != null) c.PushCard(moved);
@@ -64,7 +64,7 @@ namespace ArenaCardDiy.Game
 
                 // JumpToSlot：跳至第 N 张牌（1-based -> 0-based gridNumber）
                 int targetGrid = (slotOrCount < 1 ? 1 : (slotOrCount > 8 ? 8 : slotOrCount)) - 1;
-                if (!enemy && _cardItem != null && _cardItem.gridNumber == targetGrid)
+                if (!enemy && _slot != null && _slot.gridPos == targetGrid)
                 {
                     _engine._pendingJumpToSelf = c;
                     return;
@@ -73,7 +73,7 @@ namespace ArenaCardDiy.Game
                 for (int step = 0; step < 8; step++)
                 {
                     CardItem head = c.GetCurrentCardInDeck();
-                    if (head == null || head.gridNumber == targetGrid) break;
+                    if (head == null || head.cardInfo.index == targetGrid) break;
                     c.RightMoveCardItems(1, false);
                 }
             }
@@ -109,13 +109,13 @@ namespace ArenaCardDiy.Game
                 }
                 else if (mode == EffectCatalog.SwapPrev)
                 {
-                    int cur = (_cardItem != null && _cardItem.gridNumber >= 0 && !enemy) ? _cardItem.gridNumber : 0;
+                    int cur = (_slot != null && _slot.gridPos >= 0 && !enemy) ? _slot.gridPos : 0;
                     a = cur;
                     b = (cur - 1 + n) % n;
                 }
                 else
                 {
-                    int cur = (_cardItem != null && _cardItem.gridNumber >= 0 && !enemy) ? _cardItem.gridNumber : 0;
+                    int cur = (_slot != null && _slot.gridPos >= 0 && !enemy) ? _slot.gridPos : 0;
                     a = cur;
                     b = (cur + 1) % n;
                 }
@@ -133,18 +133,20 @@ namespace ArenaCardDiy.Game
         {
             if (!ArenaDetector.IsInArena()) return true;
             CardActionBase action = h.Instance as CardActionBase;
-            if (action == null || h.Args == null || h.Args.Length < 2) return true;
+            if (action == null) return true;
 
             // CheckCardCost 已在此前完成，立即还原可能免除过的 hpCost
             RestorePendingWaiveForAction(action);
 
-            BattleCharacter src = h.Args[0] as BattleCharacter;
-            BattleCharacter dst = h.Args[1] as BattleCharacter;
-            if (src == null || dst == null) return true;
+            BattleCharacter src, dst;
+            BattleCardInfo slot;
+            if (!NativeBattle.ReadCard(h, out src, out dst, out slot)) return true;
 
             _playSeq++;
             var frame = new ActiveCardFrame();
             frame.Action = action;
+            frame.Execution = h.Args[0];
+            frame.Slot = slot;
             frame.Src = src;
             frame.Dst = dst;
             frame.CardItem = action.cardItem;
@@ -379,7 +381,7 @@ namespace ArenaCardDiy.Game
 
             CardActionBase action = h.Instance as CardActionBase;
             RestorePendingWaiveForAction(action);
-            ActiveCardFrame frame = PopMatchingFrame(action);
+            ActiveCardFrame frame = PopMatchingFrame(action, h.Args[0]);
             if (frame == null) return true;
 
             try
@@ -449,6 +451,8 @@ namespace ArenaCardDiy.Game
         void ApplyExhaustAndConsumeWaive(ActiveCardFrame frame)
         {
             if (frame == null || frame.CardItem == null || frame.Action == null || frame.Action.cardConfig == null) return;
+            // 临时牌借用原牌的 CardItem，但有独立格子，不计入原牌耗尽次数。
+            if (frame.Slot == null || frame.Slot != NativeBattle.Slot(frame.Src, frame.CardItem)) return;
             int cid = frame.Action.cardConfig.id;
             if (!PlayableCard.IsCustomCardId(cid)) return;
 
@@ -464,8 +468,11 @@ namespace ArenaCardDiy.Game
             // 若满足「不消耗此牌/不耗尽」条件，取消原生 OnBeforeExecuted 设置的 skip 与置灰
             if (frame.WaiveCardConsume)
             {
-                frame.CardItem.skip = false;
+                frame.Slot.skip = false;
                 frame.CardItem.SetGray(false);
+                // BattleExecuter 在 Execute 返回后还会将消耗牌和持续牌再次置灰。
+                CardType type = frame.CardItem.cardConfig.cardType;
+                if (type == CardType.Consume || type == CardType.Sustain) _pendingConsumeWaive = frame;
                 return;
             }
 
@@ -482,13 +489,24 @@ namespace ArenaCardDiy.Game
 
             if (exhaustUses > 0 && itemPlays >= exhaustUses)
             {
-                frame.CardItem.skip = true;
+                frame.Slot.skip = true;
                 frame.CardItem.SetGray(true);
             }
         }
 
+        void RestoreConsumeWaive(HookContext h)
+        {
+            var pending = _pendingConsumeWaive;
+            if (pending == null || h.Instance != pending.Src || h.Args[0] != pending.CardItem || !ArenaDetector.IsInArena()) return;
+            _pendingConsumeWaive = null;
+            if (pending.Slot != NativeBattle.Slot(pending.Src, pending.CardItem)) return;
+            pending.Slot.skip = false;
+            pending.CardItem.SetGray(false);
+        }
+
         void OnPushCardPostfix(HookContext h)
         {
+            RestoreConsumeWaive(h);
             if (_pendingJumpToSelf == null || !ArenaDetector.IsInArena()) return;
             BattleCharacter owner = h.Instance as BattleCharacter;
             if (owner == null || owner != _pendingJumpToSelf) return;

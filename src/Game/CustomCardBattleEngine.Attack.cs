@@ -9,156 +9,56 @@ namespace ArenaCardDiy.Game
 {
     public sealed partial class CustomCardBattleEngine
     {
-        // ── 次级/追击攻击结算（完整同步下一次攻击附魔 + 虚弱/破绽倍率 + 木刺） ─
+        // 每条追加攻击独立结算，多段共用该次攻击的上下文。
+        // 原生 CalculateAttack 会处理木刺、攻击增减等，再经 ApplyDamage 扣防和触发击伤。
+        // 自定义附魔、无视防御和倍率只由 CalculateAttack 的钩子合并一次。
+        SecondaryAttackScope _secondaryAttacks;
+
+        ResolvedBattleOp SecondaryFor(object context)
+        {
+            return _secondaryAttacks == null ? null : _secondaryAttacks.For(context);
+        }
 
         internal void ExecuteSecondaryAttack(BattleCharacter src, BattleCharacter dst, ResolvedBattleOp op)
         {
-            if (op == null || op.Value <= 0 || src == null) return;
+            if (op == null || op.Value <= 0 || src == null || IsCharacterDead(src)) return;
             BattleCharacter target = op.TargetEnemy ? dst : src;
             if (target == null || IsCharacterDead(target)) return;
 
+            if (_secondaryAttacks == null) _secondaryAttacks = NativeBattle.BindSecondaryAttack();
+            object context = _secondaryAttacks.CreateContext(src, target);
             int hits = op.Count < 1 ? 1 : op.Count;
-            bool hasJianYiLiuZhuan = src.HasBuff(BuffType.JianYiLiuZhuan);
-            int fengRui = src.GetBuffValue(BuffType.FengRui);
-
-            for (int h = 0; h < hits; h++)
+            for (int i = 0; i < hits; i++)
             {
                 if (IsCharacterDead(src) || IsCharacterDead(target)) break;
-
-                int bonusDmg = 0;
-                bool enchantIgnoreDef = false;
-                int qiShiMult = op.QiShiMult < 1 ? 1 : op.QiShiMult;
-                int jianYiMult = op.JianYiMult < 1 ? 1 : op.JianYiMult;
-                List<PendingOnHitEntry> onHitList = null;
-
-                if (op.TargetEnemy && _activeAttackEnchants.Count > 0)
+                int depth = _calcAttackStack.Count;
+                try
                 {
-                    for (int i = _activeAttackEnchants.Count - 1; i >= 0; i--)
-                    {
-                        ActiveAttackEnchant enc = _activeAttackEnchants[i];
-                        if (enc.Owner != src) continue;
-                        if (enc.RemainingCharges <= 0) { _activeAttackEnchants.RemoveAt(i); continue; }
-                        enc.RemainingCharges--;
-                        if (enc.RemainingCharges <= 0) _activeAttackEnchants.RemoveAt(i);
-
-                        bonusDmg += enc.BonusDamage;
-                        if (enc.IgnoreDef) enchantIgnoreDef = true;
-                        if (enc.QiShiMult > qiShiMult) qiShiMult = enc.QiShiMult;
-                        if (enc.JianYiMult > jianYiMult) jianYiMult = enc.JianYiMult;
-                        if (enc.OnHitSteps != null && enc.OnHitSteps.Count > 0)
-                        {
-                            if (onHitList == null) onHitList = new List<PendingOnHitEntry>();
-                            var entry = new PendingOnHitEntry();
-                            entry.Steps = enc.OnHitSteps;
-                            entry.BaseCardId = enc.BaseCardId;
-                            onHitList.Add(entry);
-                        }
-                    }
+                    _secondaryAttacks.Hit(context, src, target, op);
                 }
-
-                long dmg = (long)op.Value + (long)bonusDmg;
-                dmg += src.GetBuffValue(BuffType.JiaGong);
-                dmg -= src.GetBuffValue(BuffType.JianGong);
-
-                int qiShi = src.GetBuffValue(BuffType.QiShi);
-                if (qiShi > 0) dmg += (long)qiShi * (long)qiShiMult;
-
-                int jianYi = src.GetBuffValue(BuffType.JianYi);
-                if (jianYi > 0)
+                finally
                 {
-                    dmg += (long)jianYi * (long)jianYiMult;
-                    if (!hasJianYiLiuZhuan) src.RemoveBuff(BuffType.JianYi);
-                }
-
-                if (dmg < 1) dmg = 1;
-
-                // 叠加原版虚弱/破绽 + 自定义虚弱/破绽倍率增减
-                double mult = 1.0;
-                if (src.HasBuff(BuffType.XuRuo) && !src.HasBuff(BuffType.WuShiXuRuo))
-                {
-                    double xr = src.HasBuff(BuffType.YinFuYuJian) ? (src.GetBuffValue(BuffType.YinFuYuJian) / 100.0) : 0.4;
-                    xr += GetPotencyDeltaPct(src, EffectCatalog.PotencyXuRuo) / 100.0;
-                    mult -= xr;
-                }
-                if (target.HasBuff(BuffType.PoZhan))
-                {
-                    double pz = target.HasBuff(BuffType.YinFuYuJian) ? (target.GetBuffValue(BuffType.YinFuYuJian) / 100.0) : 0.4;
-                    pz += GetPotencyDeltaPct(target, EffectCatalog.PotencyPoZhan) / 100.0;
-                    mult += pz;
-                }
-                if (target.HasBuff(BuffType.QianDun)) mult -= 0.4;
-                if (mult < 0.05) mult = 0.05;
-
-                double finalDouble = Math.Floor(dmg * mult + 1e-6);
-                int finalDmg = finalDouble < 1.0 ? 1 : (finalDouble > int.MaxValue ? int.MaxValue : (int)finalDouble);
-
-                bool ignoreDef = op.IgnoreDef || enchantIgnoreDef;
-                if (!ignoreDef && src.HasBuff(BuffType.WuShiFangYu))
-                {
-                    ignoreDef = true;
-                    src.ModifyBuffValue(BuffType.WuShiFangYu, -1);
-                }
-
-                // 木刺（原生 645）：攻击时吸取等量生命
-                int muCi = src.GetBuffValue(BuffType.MuCi);
-                if (muCi > 0 && target != src)
-                {
-                    target.ModifyHp(-muCi, 0f, false, 0, false);
-                    src.ModifyHp(muCi, 0f, false, 0, false);
-                }
-
-                int hpBefore = target.battleTempData != null ? target.battleTempData.hp : 0;
-                DamageInfo info = DamageInfo.Create(
-                    src,
-                    DamageType.Attack,
-                    finalDmg,
-                    false,
-                    !ignoreDef,
-                    fengRui,
-                    "FX_DefaultdHit");
-                target.OnHit(info);
-                int hpAfter = target.battleTempData != null ? target.battleTempData.hp : 0;
-                int actualLoss = hpBefore > hpAfter ? (hpBefore - hpAfter) : 0;
-
-                if (onHitList != null && !IsCharacterDead(src) && !IsCharacterDead(target) && _triggerDepth < MaxTriggerRecursionDepth)
-                {
-                    _triggerDepth++;
-                    try
-                    {
-                        for (int k = 0; k < onHitList.Count; k++)
-                        {
-                            PendingOnHitEntry entry = onHitList[k];
-                            var adapter = new BattleEffectAdapter(this, src, target, null, null, null, entry.BaseCardId);
-                            adapter.SeedLocalContext(actualLoss, actualLoss > 0);
-                            var atkSink = new SecondaryAttackSink(this, src, target);
-                            EffectEvaluator.ExecuteAllSync(entry.Steps, adapter, adapter, atkSink.OnAttack);
-                        }
-                    }
-                    finally
-                    {
-                        _triggerDepth--;
-                    }
+                    // 原生方法抛出异常时不会运行后置钩子，保留进入前的外层攻击。
+                    if (_calcAttackStack.Count > depth) UnwindAttackFrames(depth);
                 }
             }
         }
 
         // ── 帧与计数辅助 ──────────────────────────────────────────────────
 
-        ActiveCardFrame PopMatchingFrame(CardActionBase action)
+        ActiveCardFrame PopMatchingFrame(CardActionBase action, object execution)
         {
             if (_cardStack.Count == 0) return null;
             for (int i = _cardStack.Count - 1; i >= 0; i--)
             {
-                if (_cardStack[i].Action == action)
+                if (_cardStack[i].Action == action && _cardStack[i].Execution == execution)
                 {
                     ActiveCardFrame f = _cardStack[i];
                     _cardStack.RemoveAt(i);
                     return f;
                 }
             }
-            ActiveCardFrame top = _cardStack[_cardStack.Count - 1];
-            _cardStack.RemoveAt(_cardStack.Count - 1);
-            return top;
+            return null;
         }
 
         static void RestoreFrameTempState(ActiveCardFrame frame)

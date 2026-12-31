@@ -8,18 +8,18 @@ using Yx.ModSdk;
 namespace ArenaCardDiy.Game
 {
     /// <summary>
-    /// 练习场自定义卡牌实战执行引擎（v0.3.0 零反射、零虚拟表风险、与 com.yx.arena 57 个钩子零重叠）：
+    /// 练习场自定义卡牌实战执行引擎（Steam 27809384）：
     ///   - 开局与被动/炼化体系：
     ///       * BattleExecuter.BeforeBattleStarted(2)          ：重置战局状态、记录先手角色与随机种子；
     ///       * FaZeFunctions.OnBattleStarted(1)               ：激活牌组内被动生效规则 + 执行备战期已炼化自制牌（灵植牌）开局效果；
     ///       * BattleCharacter.TriggerOpening(4)              ：原生亮牌弹框驱动自定义牌 [开局] 积木；
     ///       * ReadyLayer.OnRefineSucceed(1)                  ：零冲突捕获练习场备战期炼化自制牌（按编辑方 UID 独立记忆）。
     ///   - 出牌、免耗、耗尽、附魔与崩拳连传导：
-    ///       * CardActionBase.CheckAnima(2)                   ：支持条件免除灵气/生命消耗；
+    ///       * CardActionBase.CheckAnima(1)                   ：支持条件免除灵气/生命消耗；
     ///       * CardActionBase.CheckAdjacentEffectsBeforeCard  ：主攻前积木、持续出牌替换、原生攻击/施法动画直通；
     ///       * CardActionBase.CheckAdjacentEffectsAfterCard   ：还原临时配置、主攻后与击伤积木、[耗尽]/免消耗处理、崩拳·连顺延附魔、出牌后触发器；
-    ///       * BattleCharacter.CalculateAttack(2) + DamageInfo.Create(7)：驱动「下一次攻击附带效果」与「虚弱/破绽倍率提升或降低」；
-    ///       * BattleCharacter.ShiftKeYinCard / OnTurnEnded / AfterHpModifyEffect：驱动回合计数与各时机持续/被动触发器；
+    ///       * BattleCharacter.CalculateAttack(3) + BattleBuffManager.Has / GetValue：驱动「下一次攻击附带效果」与「虚弱/破绽倍率提升或降低」；
+    ///       * BattleCharacter.ModifyBuffValue / OnTurnEnded / AfterHpModifyEffect：驱动回合计数与各时机持续/被动触发器；
     ///       * BattleCharacter.ModifyTiPo / ModifyBuffValue / ModifyDef / ModifyAnima / ModifyMaxHp：驱动持续增益修改器、效果替换器与非攻牌施法哨兵。
     /// </summary>
     public sealed partial class CustomCardBattleEngine
@@ -30,6 +30,8 @@ namespace ArenaCardDiy.Game
         sealed class ActiveCardFrame
         {
             public CardActionBase Action;
+            public object Execution;
+            public BattleCardInfo Slot;
             public BattleCharacter Src;
             public BattleCharacter Dst;
             public CardItem CardItem;
@@ -73,6 +75,8 @@ namespace ArenaCardDiy.Game
 
         sealed class CalcAttackFrame
         {
+            public object Execution;
+            public AttackPotency Potency;
             public BattleCharacter Src;
             public BattleCharacter Dst;
             public bool Wounded;
@@ -102,6 +106,7 @@ namespace ArenaCardDiy.Game
 
         sealed class ActiveStatAlias
         {
+            public object Manager;
             public BattleCharacter Owner;
             public string SourceStat;
             public int TargetBuffId;
@@ -240,7 +245,8 @@ namespace ArenaCardDiy.Game
             readonly CustomCardBattleEngine _engine;
             readonly BattleCharacter _src;
             readonly BattleCharacter _dst;
-            readonly CardActionBase _action;
+            readonly object _execution;
+            readonly BattleCardInfo _slot;
             readonly CardItem _cardItem;
             readonly ActiveCardFrame _frame;
             readonly int _baseCardId;
@@ -254,12 +260,14 @@ namespace ArenaCardDiy.Game
                 CardActionBase action,
                 CardItem cardItem,
                 ActiveCardFrame frame,
-                int baseCardId)
+                int baseCardId, object execution = null, BattleCardInfo slot = null)
             {
                 _engine = engine;
                 _src = src;
                 _dst = dst;
-                _action = action;
+                _execution = frame == null ? execution : frame.Execution;
+                _slot = frame == null ? slot : frame.Slot;
+                if (_slot == null) _slot = NativeBattle.Slot(src, cardItem);
                 _cardItem = cardItem;
                 _frame = frame;
                 _baseCardId = baseCardId;
@@ -356,7 +364,7 @@ namespace ArenaCardDiy.Game
 
             public bool IsXianJi()
             {
-                if (_cardItem != null) return !_cardItem.hadUsed;
+                if (_slot != null) return !_slot.hasUsed;
                 return _engine.GetTurnNumber(_src) <= 1;
             }
 
@@ -368,30 +376,21 @@ namespace ArenaCardDiy.Game
             public bool IsHouZhao()
             {
                 if (_src == null) return false;
-                if (_action != null)
-                {
-                    try { return _action.CheckHouZhao(_src); }
-                    catch (Exception) { }
-                }
-                if (_cardItem != null && _cardItem.hadUsed) return true;
-                return _src.HasBuff(BuffType.XiaCiHouZhaoZhiJieChuFa);
+                bool available = (_slot != null && _slot.hasUsed) || _src.HasBuff(BuffType.XianFaZhiRen)
+                    || _src.HasBuff(BuffType.XiaCiHouZhaoZhiJieChuFa);
+                return NativeBattle.CheckCondition(_execution, false, available);
             }
 
             public bool IsXingWei()
             {
-                if (_src == null || _cardItem == null) return false;
-                if (_action != null)
-                {
-                    try { return _action.CheckXingWei(_src, _cardItem.gridNumber); }
-                    catch (Exception) { }
-                }
-                return _src.IsXingWei(_cardItem.gridNumber);
+                if (_src == null || _slot == null) return false;
+                return NativeBattle.CheckCondition(_execution, true,
+                    _src.IsXingWei(_slot.gridPos) || _src.HasBuff(BuffType.LongMaJingShen));
             }
 
             public int GetSlotIndex()
             {
-                if (_cardItem == null) return 0;
-                return _cardItem.gridNumber >= 0 ? (_cardItem.gridNumber + 1) : 0;
+                return _slot == null ? 0 : _slot.gridPos + 1;
             }
 
             public int GetTurnNumber()
@@ -401,12 +400,12 @@ namespace ArenaCardDiy.Game
 
             public string GetNeighborCardName(bool next)
             {
-                if (_src == null || _cardItem == null || _cardItem.gridNumber < 0) return "";
+                if (_src == null || _slot == null || _slot.gridPos < 0) return "";
                 try
                 {
                     CardConfig neighbor = next
-                        ? CardActionBase.GetNextGridCardConfig(_src, _cardItem.gridNumber)
-                        : CardActionBase.GetPreviousGridCardConfig(_src, _cardItem.gridNumber);
+                        ? CardActionBase.GetNextGridCardConfig(_src, _slot.gridPos)
+                        : CardActionBase.GetPreviousGridCardConfig(_src, _slot.gridPos);
                     return (neighbor != null && neighbor.name != null) ? neighbor.name : "";
                 }
                 catch (Exception)
@@ -783,9 +782,9 @@ namespace ArenaCardDiy.Game
 
             public void AddXingWei()
             {
-                if (_src != null && _cardItem != null)
+                if (_src != null && _slot != null)
                 {
-                    _src.AddXingWei(_cardItem.gridNumber, true);
+                    _src.AddXingWei(_slot.gridPos, true);
                 }
             }
 
@@ -802,7 +801,10 @@ namespace ArenaCardDiy.Game
                     if (ci.cardConfig.noUpgrade || ci.cardConfig.rarity >= 2) continue;
                     int nextId = ci.cardConfig.id + PlayableCard.RarityStride;
                     if (!CardFactory.CheckCardExist(nextId)) continue;
+                    BattleCardInfo info = NativeBattle.Slot(_src, ci);
+                    if (info == null) continue;
                     ci.Upgrade(CardUseType.斗法阶段);
+                    info.id = ci.cardInfo.id;
                     upgraded++;
                 }
             }
@@ -852,6 +854,7 @@ namespace ArenaCardDiy.Game
 
         BattleCharacter _firstMover;
         BattleCharacter _pendingJumpToSelf;
+        ActiveCardFrame _pendingConsumeWaive;
         int _playSeq;
         int _triggerDepth;
         bool _inModifierApply;
@@ -869,24 +872,23 @@ namespace ArenaCardDiy.Game
 
         public void Install()
         {
-            // 全部采用非虚、与 com.yx.arena 57 个钩子零重叠的站点
             _ctx.Hooks.TryPrefix("BattleExecuter", "BeforeBattleStarted", 2, OnBeforeBattleStarted);
             _ctx.Hooks.TryPostfix("FaZeFunctions", "OnBattleStarted", 1, OnFaZeBattleStartedPostfix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "TriggerOpening", 4, OnTriggerOpeningPrefix);
             _ctx.Hooks.TryPostfix("ReadyLayer", "OnRefineSucceed", 1, OnRefineSucceedPostfix);
 
-            _ctx.Hooks.TryPrefix("CardActionBase", "CheckAnima", 2, OnCheckAnimaPrefix);
-            _ctx.Hooks.TryPostfix("CardActionBase", "CheckAnima", 2, OnCheckAnimaPostfix);
-            _ctx.Hooks.TryPrefix("CardActionBase", "CheckAdjacentEffectsBeforeCard", 2, OnBeforeCardAdjacent);
+            _ctx.Hooks.TryPrefix("CardActionBase", "CheckAnima", 1, OnCheckAnimaPrefix);
+            _ctx.Hooks.TryPostfix("CardActionBase", "CheckAnima", 1, OnCheckAnimaPostfix);
+            _ctx.Hooks.TryPrefix("CardActionBase", "CheckAdjacentEffectsBeforeCard", 1, OnBeforeCardAdjacent);
             _ctx.Hooks.TryPrefix("CardActionBase", "CheckAdjacentEffectsAfterCard", 1, OnAfterCardAdjacent);
             _ctx.Hooks.TryPostfix("BattleCharacter", "PushCard", 1, OnPushCardPostfix);
+            _ctx.Hooks.TryPostfix("BattleCharacter", "UnshiftCard", 1, RestoreConsumeWaive);
 
             _ctx.Hooks.TryPostfix("BattleCharacter", "OnTurnEnded", 0, OnTurnEndedPostfix);
             _ctx.Hooks.TryPostfix("BattleCharacter", "AfterHpModifyEffect", 1, OnAfterHpModifyPostfix);
 
-            _ctx.Hooks.TryPrefix("BattleCharacter", "CalculateAttack", 2, OnCalculateAttackPrefix);
-            _ctx.Hooks.TryPostfix("BattleCharacter", "CalculateAttack", 2, OnCalculateAttackPostfix);
-            _ctx.Hooks.TryPrefix("DamageInfo", "Create", 7, OnDamageInfoCreatePrefix);
+            _ctx.Hooks.TryPrefix("BattleCharacter", "CalculateAttack", 3, OnCalculateAttackPrefix);
+            _ctx.Hooks.TryPostfix("BattleCharacter", "CalculateAttack", 3, OnCalculateAttackPostfix);
 
             // 持续属性/Buff 修改器与效果替换器；ModifyDef 同时承接纯状态/Buff 牌原生施法动画的 OnCast 哨兵
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyTiPo", 1, OnModifyTiPoPrefix);
@@ -895,8 +897,10 @@ namespace ArenaCardDiy.Game
             _ctx.Hooks.TryPostfix("BattleCharacter", "ModifyDef", 3, OnModifyDefPostfix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyAnima", 2, OnModifyAnimaPrefix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyMaxHp", 2, OnModifyMaxHpPrefix);
-            _ctx.Hooks.TryPostfix("BattleCharacter", "HasBuff", 1, OnHasBuffPostfix);
-            _ctx.Hooks.TryPostfix("BattleCharacter", "GetBuffValue", 1, OnGetBuffValuePostfix);
+            _ctx.Hooks.TryPrefix("BattleBuffManager", "ApplyDelta", 2, OnApplyDelta);
+            _ctx.Hooks.TryPostfix("BattleBuffManager", "ApplyDelta", 2, OnDeltaApplied);
+            _ctx.Hooks.TryPostfix("BattleBuffManager", "Has", 1, OnHasBuffPostfix);
+            _ctx.Hooks.TryPostfix("BattleBuffManager", "GetValue", 1, OnGetBuffValuePostfix);
         }
 
         public void HideHud()
@@ -921,6 +925,7 @@ namespace ArenaCardDiy.Game
             _activePotencies.Clear();
             _activeEnchants.Clear();
             _activeAttackEnchants.Clear();
+            if (s_aliasEngine == this) s_aliasEngine = null;
             _activeStatAliases.Clear();
             _activeCostSubs.Clear();
             _defBeforeDepth = 0;
@@ -931,11 +936,13 @@ namespace ArenaCardDiy.Game
             _turnActionAgainCapDeltas.Clear();
             _firstMover = null;
             _pendingJumpToSelf = null;
+            _pendingConsumeWaive = null;
             _playSeq = 0;
             _triggerDepth = 0;
             _inModifierApply = false;
             _inReplaceApply = false;
             _inAliasRead = false;
+            _changingStacks = 0;
             if (_statusHud != null) _statusHud.Hide();
         }
     }
