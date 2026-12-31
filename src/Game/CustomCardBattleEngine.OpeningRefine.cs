@@ -281,14 +281,14 @@ namespace ArenaCardDiy.Game
         {
             if (!ArenaDetector.IsInArena()) return true;
             CardActionBase action = h.Instance as CardActionBase;
-            if (action == null || action.cardConfig == null || h.Args == null || h.Args.Length < 2) return true;
+            if (action == null || action.cardConfig == null) return true;
             CardConfig cfg = action.cardConfig;
             bool isCustom = PlayableCard.IsCustomCardId(cfg.id);
             if (!isCustom && _activeCostSubs.Count == 0) return true;
 
-            BattleCharacter src = h.Args[0] as BattleCharacter;
-            BattleCharacter dst = h.Args[1] as BattleCharacter;
-            if (src == null || dst == null) return true;
+            BattleCharacter src, dst;
+            BattleCardInfo slot;
+            if (!NativeBattle.ReadCard(h, out src, out dst, out slot)) return true;
 
             bool waiveAnima = false;
             bool waiveHp = false;
@@ -303,7 +303,7 @@ namespace ArenaCardDiy.Game
                     if (plan != null && plan.CostWaives.Count > 0)
                     {
                         int baseId = PlayableCard.ExtractBaseId(cfg.id);
-                        var adapter = new BattleEffectAdapter(this, src, dst, action, action.cardItem, null, baseId);
+                        var adapter = new BattleEffectAdapter(this, src, dst, action, action.cardItem, null, baseId, h.Args[0], slot);
                         for (int i = 0; i < plan.CostWaives.Count; i++)
                         {
                             CostWaiveRule rule = plan.CostWaives[i];

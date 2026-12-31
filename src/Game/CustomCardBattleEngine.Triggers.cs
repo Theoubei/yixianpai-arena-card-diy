@@ -98,21 +98,23 @@ namespace ArenaCardDiy.Game
             }
         }
 
-        // ── 下一次攻击附带效果 + 虚弱/破绽倍率增减（CalculateAttack & DamageInfo.Create） ─
+        // ── 下一次攻击附带效果 + 虚弱/破绽倍率增减（CalculateAttack & ApplyDamage） ─
 
         bool OnCalculateAttackPrefix(HookContext h)
         {
             if (!ArenaDetector.IsInArena()) return true;
             BattleCharacter src = h.Instance as BattleCharacter;
             if (src == null) return true;
-            BattleCharacter dst = ResolveOpponent(src);
+            if (h.Args == null || h.Args.Length != 3 || !(h.Args[2] is int)) return true;
+            BattleCharacter dst = h.Args[1] as BattleCharacter;
+            if (dst == null) return true;
 
             var frame = new CalcAttackFrame();
             frame.Src = src;
             frame.Dst = dst;
 
             // 匹配并消费「下一次攻击附带」附魔（对自制攻击牌与原版攻击牌全部生效！）
-            if (_activeAttackEnchants.Count > 0 && h.Args != null && h.Args.Length >= 2 && (h.Args[1] is int))
+            if (_activeAttackEnchants.Count > 0)
             {
                 int bonusDmg = 0;
                 bool needIgnoreDef = false;
@@ -159,21 +161,21 @@ namespace ArenaCardDiy.Game
                 }
                 if (bonusDmg != 0)
                 {
-                    int curSrcAtk = (int)h.Args[1];
+                    int curSrcAtk = (int)h.Args[2];
                     long nextAtk = (long)curSrcAtk + (long)bonusDmg;
                     if (nextAtk < 1) nextAtk = 1;
                     if (nextAtk > int.MaxValue) nextAtk = int.MaxValue;
-                    h.Args[1] = (int)nextAtk;
+                    h.Args[2] = (int)nextAtk;
                 }
                 if (needIgnoreDef)
                 {
-                    frame.SavedIgnoreDef = src.GetBuffValue(BuffType.WuShiFangYu);
+                    frame.SavedIgnoreDef = NativeBattle.Raw(src, BuffType.WuShiFangYu);
                     frame.RestoreIgnoreDef = true;
                     if (frame.SavedIgnoreDef < 1) src.SetBuffValue(BuffType.WuShiFangYu, 1);
                 }
                 if (maxQiShi > 1)
                 {
-                    frame.SavedQiShiMult = src.GetBuffValue(BuffType.QiShiBeiLv);
+                    frame.SavedQiShiMult = NativeBattle.Raw(src, BuffType.QiShiBeiLv);
                     frame.RestoreQiShiMult = true;
                     if (frame.SavedQiShiMult < maxQiShi) src.SetBuffValue(BuffType.QiShiBeiLv, maxQiShi);
                 }
@@ -185,13 +187,14 @@ namespace ArenaCardDiy.Game
 
         void OnCalculateAttackPostfix(HookContext h)
         {
-            if (_calcAttackStack.Count == 0) return;
+            if (_calcAttackStack.Count == 0 || !ArenaDetector.IsInArena()) return;
             CalcAttackFrame frame = _calcAttackStack[_calcAttackStack.Count - 1];
+            if (h.Instance != frame.Src || h.Args == null || h.Args.Length != 3 || h.Args[1] != frame.Dst) return;
             _calcAttackStack.RemoveAt(_calcAttackStack.Count - 1);
 
             if (frame.RestoreIgnoreDef && frame.Src != null)
             {
-                int cur = frame.Src.GetBuffValue(BuffType.WuShiFangYu);
+                int cur = NativeBattle.Raw(frame.Src, BuffType.WuShiFangYu);
                 if (cur > frame.SavedIgnoreDef) frame.Src.SetBuffValue(BuffType.WuShiFangYu, frame.SavedIgnoreDef);
             }
             if (frame.RestoreQiShiMult && frame.Src != null)
@@ -226,20 +229,17 @@ namespace ArenaCardDiy.Game
             }
         }
 
-        bool OnDamageInfoCreatePrefix(HookContext h)
+        bool OnApplyDamagePrefix(HookContext h)
         {
             if (_calcAttackStack.Count == 0 || _activePotencies.Count == 0 || !ArenaDetector.IsInArena()) return true;
-            if (h.Args == null || h.Args.Length < 3 || !(h.Args[2] is int)) return true;
-
-            int dmgTypeInt = -1;
-            if (h.Args[1] is DamageType) dmgTypeInt = (int)(DamageType)h.Args[1];
-            else if (h.Args[1] is int) dmgTypeInt = (int)h.Args[1];
-            if (dmgTypeInt != (int)DamageType.Attack) return true;
-
+            if (h.Args == null || h.Args.Length != 3 || h.Args[1] == null) return true;
+            DamageInfo info = (DamageInfo)h.Args[1];
+            if (info.type != DamageType.Attack) return true;
             CalcAttackFrame top = _calcAttackStack[_calcAttackStack.Count - 1];
             BattleCharacter attacker = top.Src;
             BattleCharacter defender = top.Dst;
-            if (attacker == null || defender == null) return true;
+            if (attacker == null || defender == null || h.Instance != attacker || h.Args[0] != defender || info.source != attacker)
+                return true;
 
             bool hasXuRuo = attacker.HasBuff(BuffType.XuRuo) && !attacker.HasBuff(BuffType.WuShiXuRuo);
             bool hasPoZhan = defender.HasBuff(BuffType.PoZhan);
@@ -270,12 +270,13 @@ namespace ArenaCardDiy.Game
             if (baseMult < 0.05) baseMult = 0.05;
             if (newMult < 0.05) newMult = 0.05;
 
-            int origDmg = (int)h.Args[2];
+            int origDmg = info.damage;
             if (origDmg <= 0) return true;
             double scaled = origDmg * (newMult / baseMult);
-            int adjusted = (int)Math.Floor(scaled + 1e-6);
+            int adjusted = scaled >= int.MaxValue ? int.MaxValue : (int)Math.Floor(scaled + 1e-6);
             if (adjusted < 1) adjusted = 1;
-            h.Args[2] = adjusted;
+            info.damage = adjusted;
+            h.Args[1] = info;
             return true;
         }
 
@@ -346,11 +347,42 @@ namespace ArenaCardDiy.Game
             }
         }
 
+        // During a native ApplyDelta the manager reads its own stored value.
+        // Adding a virtual alias there would permanently convert the bonus into stacks.
+        int _changingStacks;
+        static CustomCardBattleEngine s_aliasEngine;
+
+        bool OnApplyDelta(HookContext h)
+        {
+            if (_activeStatAliases.Count != 0 && ArenaDetector.IsInArena()) _changingStacks++;
+            return true;
+        }
+
+        void OnDeltaApplied(HookContext h)
+        {
+            if (_changingStacks > 0) _changingStacks--;
+        }
+
+        internal static int Alias(BattleCharacter owner, BuffType type)
+        {
+            var engine = s_aliasEngine;
+            if (engine == null || owner == null || engine._inAliasRead || engine._activeStatAliases.Count == 0) return 0;
+            return engine.GetStatAliasBonus(owner, (int)type);
+        }
+
+        BattleCharacter AliasOwner(object manager)
+        {
+            if (manager == null || _changingStacks != 0) return null;
+            for (int i = 0; i < _activeStatAliases.Count; i++)
+                if (_activeStatAliases[i].Manager == manager) return _activeStatAliases[i].Owner;
+            return null;
+        }
+
         void OnHasBuffPostfix(HookContext h)
         {
             if (_activeStatAliases.Count == 0 || _inAliasRead || !ArenaDetector.IsInArena()) return;
             if (h.Result is bool && (bool)h.Result) return;
-            BattleCharacter owner = h.Instance as BattleCharacter;
+            BattleCharacter owner = AliasOwner(h.Instance);
             if (owner == null || h.Args == null || h.Args.Length < 1) return;
             int buffId = ReadBuffIdArg(h.Args[0]);
             if (buffId <= 0) return;
@@ -360,7 +392,7 @@ namespace ArenaCardDiy.Game
         void OnGetBuffValuePostfix(HookContext h)
         {
             if (_activeStatAliases.Count == 0 || _inAliasRead || !ArenaDetector.IsInArena()) return;
-            BattleCharacter owner = h.Instance as BattleCharacter;
+            BattleCharacter owner = AliasOwner(h.Instance);
             if (owner == null || h.Args == null || h.Args.Length < 1) return;
             int buffId = ReadBuffIdArg(h.Args[0]);
             if (buffId <= 0) return;
@@ -380,7 +412,7 @@ namespace ArenaCardDiy.Game
 
         int GetStatAliasBonus(BattleCharacter owner, int targetBuffId)
         {
-            int total = 0;
+            long total = 0;
             _inAliasRead = true;
             try
             {
@@ -396,7 +428,7 @@ namespace ArenaCardDiy.Game
             {
                 _inAliasRead = false;
             }
-            return total;
+            return total > int.MaxValue ? int.MaxValue : (int)total;
         }
 
         static int ReadAliasSourceStat(BattleCharacter c, string sourceStat)
@@ -601,6 +633,9 @@ namespace ArenaCardDiy.Game
                 }
             }
             var a = new ActiveStatAlias();
+            a.Manager = NativeBattle.Manager(owner);
+            if (a.Manager == null) return;
+            s_aliasEngine = this;
             a.Owner = owner;
             a.SourceStat = src;
             a.TargetBuffId = targetBuffId;

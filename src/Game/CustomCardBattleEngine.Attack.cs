@@ -144,21 +144,19 @@ namespace ArenaCardDiy.Game
 
         // ── 帧与计数辅助 ──────────────────────────────────────────────────
 
-        ActiveCardFrame PopMatchingFrame(CardActionBase action)
+        ActiveCardFrame PopMatchingFrame(CardActionBase action, object execution)
         {
             if (_cardStack.Count == 0) return null;
             for (int i = _cardStack.Count - 1; i >= 0; i--)
             {
-                if (_cardStack[i].Action == action)
+                if (_cardStack[i].Action == action && _cardStack[i].Execution == execution)
                 {
                     ActiveCardFrame f = _cardStack[i];
                     _cardStack.RemoveAt(i);
                     return f;
                 }
             }
-            ActiveCardFrame top = _cardStack[_cardStack.Count - 1];
-            _cardStack.RemoveAt(_cardStack.Count - 1);
-            return top;
+            return null;
         }
 
         static void RestoreFrameTempState(ActiveCardFrame frame)

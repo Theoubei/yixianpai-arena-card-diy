@@ -14,7 +14,12 @@
     <Compile Include="..\..\card-diy\src\Core\*.cs" Link="CardDiyCore\%(Filename)%(Extension)" />
     <Compile Include="..\src\Core\*.cs" Link="src\Core\%(Filename)%(Extension)" />
     <Compile Include="..\src\ArenaCardDiyMod.cs" Link="src\ArenaCardDiyMod.cs" />
-    <Compile Include="*.cs" />
+    <Compile Include="*.cs" Exclude="NativeBattleContractTests.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(YxRefs)DarkSun.HotUpdate.dll')">
+    <Compile Include="NativeBattleContractTests.cs" />
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+    <AssemblyMetadata Include="ArenaHotUpdate" Value="$(YxRefs)DarkSun.HotUpdate.dll" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Yx.ModSdk.Core"><HintPath>$(YxSdkDir)netstandard2.0\Yx.ModSdk.Core.dll</HintPath></Reference>
