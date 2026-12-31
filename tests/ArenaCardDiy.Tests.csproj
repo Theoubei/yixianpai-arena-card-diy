@@ -14,6 +14,7 @@
     <Compile Include="..\..\card-diy\src\Core\*.cs" Link="CardDiyCore\%(Filename)%(Extension)" />
     <Compile Include="..\src\Core\*.cs" Link="src\Core\%(Filename)%(Extension)" />
     <Compile Include="..\src\ArenaCardDiyMod.cs" Link="src\ArenaCardDiyMod.cs" />
+    <Compile Include="..\src\Game\SecondaryAttackScope.cs" Link="src\Game\SecondaryAttackScope.cs" />
     <Compile Include="*.cs" Exclude="NativeBattleContractTests.cs" />
   </ItemGroup>
   <ItemGroup Condition="Exists('$(YxRefs)DarkSun.HotUpdate.dll')">

@@ -18,7 +18,7 @@ namespace ArenaCardDiy.Game
     ///       * CardActionBase.CheckAnima(1)                   ：支持条件免除灵气/生命消耗；
     ///       * CardActionBase.CheckAdjacentEffectsBeforeCard  ：主攻前积木、持续出牌替换、原生攻击/施法动画直通；
     ///       * CardActionBase.CheckAdjacentEffectsAfterCard   ：还原临时配置、主攻后与击伤积木、[耗尽]/免消耗处理、崩拳·连顺延附魔、出牌后触发器；
-    ///       * BattleCharacter.CalculateAttack(3) + ApplyDamage(3)：驱动「下一次攻击附带效果」与「虚弱/破绽倍率提升或降低」；
+    ///       * BattleCharacter.CalculateAttack(3) + BattleBuffManager.Has / GetValue：驱动「下一次攻击附带效果」与「虚弱/破绽倍率提升或降低」；
     ///       * BattleCharacter.ModifyBuffValue / OnTurnEnded / AfterHpModifyEffect：驱动回合计数与各时机持续/被动触发器；
     ///       * BattleCharacter.ModifyTiPo / ModifyBuffValue / ModifyDef / ModifyAnima / ModifyMaxHp：驱动持续增益修改器、效果替换器与非攻牌施法哨兵。
     /// </summary>
@@ -75,6 +75,8 @@ namespace ArenaCardDiy.Game
 
         sealed class CalcAttackFrame
         {
+            public object Execution;
+            public AttackPotency Potency;
             public BattleCharacter Src;
             public BattleCharacter Dst;
             public bool Wounded;
@@ -870,7 +872,6 @@ namespace ArenaCardDiy.Game
 
         public void Install()
         {
-            // ApplyDamage 与练习场伤害统计共用，保留原生执行与后续处理器。
             _ctx.Hooks.TryPrefix("BattleExecuter", "BeforeBattleStarted", 2, OnBeforeBattleStarted);
             _ctx.Hooks.TryPostfix("FaZeFunctions", "OnBattleStarted", 1, OnFaZeBattleStartedPostfix);
             _ctx.Hooks.TryPrefix("BattleCharacter", "TriggerOpening", 4, OnTriggerOpeningPrefix);
@@ -888,7 +889,6 @@ namespace ArenaCardDiy.Game
 
             _ctx.Hooks.TryPrefix("BattleCharacter", "CalculateAttack", 3, OnCalculateAttackPrefix);
             _ctx.Hooks.TryPostfix("BattleCharacter", "CalculateAttack", 3, OnCalculateAttackPostfix);
-            _ctx.Hooks.TryPrefix("BattleCharacter", "ApplyDamage", 3, OnApplyDamagePrefix);
 
             // 持续属性/Buff 修改器与效果替换器；ModifyDef 同时承接纯状态/Buff 牌原生施法动画的 OnCast 哨兵
             _ctx.Hooks.TryPrefix("BattleCharacter", "ModifyTiPo", 1, OnModifyTiPoPrefix);

@@ -30,7 +30,6 @@
       "BattleCharacter.OnTurnEnded",
       "BattleCharacter.AfterHpModifyEffect",
       "BattleCharacter.CalculateAttack",
-      "BattleCharacter.ApplyDamage",
       "BattleCharacter.ModifyTiPo",
       "BattleCharacter.ModifyBuffValue",
       "BattleCharacter.ModifyDef",

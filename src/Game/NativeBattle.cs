@@ -16,6 +16,12 @@ namespace ArenaCardDiy.Game
         static PropertyInfo s_manager, s_enhancement;
         static MethodInfo s_setValue, s_checkHouZhao, s_checkXingWei;
 
+        internal static SecondaryAttackScope BindSecondaryAttack()
+        {
+            // 开局和回合触发可能先于首次出牌，不能依赖 ReadCard 已被调用。
+            return new SecondaryAttackScope(typeof(BattleCharacter), Type.GetType("CardExecutionContext"));
+        }
+
         internal static bool ReadCard(HookContext hook, out BattleCharacter src, out BattleCharacter dst, out BattleCardInfo slot)
         {
             src = null;

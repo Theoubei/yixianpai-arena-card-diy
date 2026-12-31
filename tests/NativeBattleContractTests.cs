@@ -64,6 +64,7 @@ namespace ArenaCardDiy.Tests
                 var context = game.GetType("CardExecutionContext");
                 Assert.NotNull(context);
                 Assert.False(context.IsValueType);
+                Assert.Single(context.Methods, m => m.IsConstructor && !m.IsStatic && m.IsPublic && m.Parameters.Count == 0);
                 Assert.Equal("BattleCharacter", Assert.Single(context.Fields, f => f.Name == "src").FieldType.FullName);
                 Assert.Equal("BattleCharacter", Assert.Single(context.Fields, f => f.Name == "dst").FieldType.FullName);
                 Assert.Equal("Proto.BattleCardInfo", Assert.Single(context.Fields, f => f.Name == "battleCardInfo").FieldType.FullName);

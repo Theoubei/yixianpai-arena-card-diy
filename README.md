@@ -16,7 +16,7 @@
 - **练习场实战**：
   - 仅在练习场激活时向 `ConfigManager` 注入稳定 ID 段自定义牌（`77000001+`），离开回大厅自动卸载清理。
   - 支持我方/对手双端发牌、摆牌、合星、炼化、搜牌、双击图鉴升序预览、工作台保存后实时热刷新场上卡面与效果。
-  - 适配 Steam 27809384 的出牌上下文和状态管理器。与练习场共用 `BattleCharacter.ApplyDamage`，管理器可能提示钩子重叠。自定义牌只在练习场攻击结算时修正伤害。
+  - 适配 Steam 27809384 的出牌上下文和状态管理器。追加攻击和追击走游戏的攻击结算，按段扣防，无视防御按原生规则处理。虚弱、破绽按百分点与气势等效果一同计算，最后只取整一次。
 
 ## 快捷键与端口
 
@@ -48,4 +48,4 @@ arena-card-diy/
 powershell -ExecutionPolicy Bypass -File .\arena-card-diy\build.ps1 -Pack
 ```
 
-脚本将依次完成：前端内联压缩 → Release 编译 → `yx-patch check` → `dotnet test`（16 项核心测试，提供当前游戏引用时还会检查钩子和战斗接口）→ `yx-patch pack`，产物输出至 `arena-card-diy/dist/com.cuanbei.arenacarddiy-0.5.2.zip`。
+脚本将依次完成：前端内联压缩 → Release 编译 → `yx-patch check` → `dotnet test`（核心测试，提供当前游戏引用时还会检查钩子和战斗接口）→ `yx-patch pack`，产物输出至 `arena-card-diy/dist/com.cuanbei.arenacarddiy-0.5.2.zip`。
